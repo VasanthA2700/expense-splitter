@@ -29,6 +29,23 @@ Next.js, TypeScript, Tailwind CSS with shadcn/ui, Prisma on PostgreSQL, tRPC. Ho
 3. `npm install` (also applies database migrations and generates the Prisma client).
 4. `npm run dev`
 
+## Deploy on Vercel
+
+1. In Vercel, **Add New → Project** and import this repository. Keep the detected Next.js settings.
+2. Before the first deploy, open the project's **Storage** tab and connect a **Neon** Postgres database (the free plan is enough). This adds `POSTGRES_PRISMA_URL` and `POSTGRES_URL_NON_POOLING` to the project. If your database provider uses other names, add those two yourself in **Settings → Environment Variables**: the pooled URL as `POSTGRES_PRISMA_URL` and the direct one as `POSTGRES_URL_NON_POOLING`.
+3. Deploy. The install step applies the database migrations once the database is connected; if the first deploy ran before that, redeploy.
+
+That is all the app needs. Everything below is optional and can be added later under **Settings → Environment Variables** (redeploy after a change). `.env.example` explains each one.
+
+| Feature                                                | Variables                                                                                                                                                   |
+| ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Public link in invites and previews                    | `BASE_URL` (your Vercel or custom domain, such as `https://splitter.vercel.app`)                                                                            |
+| Default currency                                       | `DEFAULT_CURRENCY_CODE` (INR when unset)                                                                                                                    |
+| Typed sentences, receipt and photo reading with Claude | `ENABLE_SENTENCE_EXTRACT`, `ENABLE_SNAP_SPLIT`, `ENABLE_CATEGORY_EXTRACT`, `ANTHROPIC_API_KEY`                                                              |
+| Bill photos attached to expenses                       | `ENABLE_EXPENSE_DOCUMENTS`, `S3_UPLOAD_KEY`, `S3_UPLOAD_SECRET`, `S3_UPLOAD_BUCKET`, `S3_UPLOAD_REGION` (and `ENABLE_RECEIPT_EXTRACT` for receipt scanning) |
+| Email-link sign-in                                     | `ENABLE_EMAIL_SIGN_IN`, `RESEND_API_KEY`, `EMAIL_FROM`                                                                                                      |
+| Deleting groups                                        | `ENABLE_GROUP_DELETION`, `CRON_SECRET` (any long random string; Vercel's daily cron in `vercel.json` sends it)                                              |
+
 ## Checks
 
 - `npm run check-types`, `npm run lint`, `npm run check-formatting`, `npm test` run in CI on every pull request.
