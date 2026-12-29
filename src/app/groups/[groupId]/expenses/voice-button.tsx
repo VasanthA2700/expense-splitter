@@ -78,9 +78,9 @@ function useSpeech(language: string, onHeard: (text: string) => void) {
   const [error, setError] = useState<VoiceError | null>(null)
   const recognition = useRef<SpeechRecognitionLike | null>(null)
   const onHeardRef = useRef(onHeard)
-  onHeardRef.current = onHeard
-  const interimRef = useRef('')
-  interimRef.current = interim
+  useEffect(() => {
+    onHeardRef.current = onHeard
+  }, [onHeard])
 
   // Checked after mounting, so the server and first client render agree.
   useEffect(() => setSupported(getSpeechRecognition() !== null), [])
@@ -98,6 +98,7 @@ function useSpeech(language: string, onHeard: (text: string) => void) {
     r.interimResults = true
     r.maxAlternatives = 1
     let finalText = ''
+    let lastText = ''
     let failed = false
     r.onresult = (event) => {
       let pending = ''
@@ -106,7 +107,8 @@ function useSpeech(language: string, onHeard: (text: string) => void) {
         if (result.isFinal) finalText += `${result[0].transcript} `
         else pending += result[0].transcript
       }
-      setInterim(`${finalText}${pending}`.trim())
+      lastText = `${finalText}${pending}`.trim()
+      setInterim(lastText)
     }
     r.onerror = (event) => {
       failed = true
@@ -124,7 +126,7 @@ function useSpeech(language: string, onHeard: (text: string) => void) {
       setListening(false)
       recognition.current = null
       // Some browsers end without marking the last words final: keep them.
-      const heard = (finalText.trim() || interimRef.current).trim()
+      const heard = finalText.trim() || lastText
       setInterim('')
       if (heard) onHeardRef.current(heard)
       else if (!failed) setError('nothing')
