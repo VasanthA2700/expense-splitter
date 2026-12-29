@@ -82,6 +82,11 @@ test('stays hidden until you say who you are', async ({ page }) => {
     amount: '40',
     paidBy: 'Alice',
   })
+  // Creating a group remembers its first person as you, so forget that here.
+  await page.evaluate((id) => {
+    window.localStorage.removeItem(`${id}-activeUser`)
+    window.localStorage.setItem('newGroup-activeUser', 'None')
+  }, groupId)
 
   await page.goto('/groups')
 
