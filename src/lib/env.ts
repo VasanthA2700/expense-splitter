@@ -48,9 +48,14 @@ const envSchema = z
       .string()
       .optional()
       .default(
-        process.env.VERCEL_URL
-          ? `https://${process.env.VERCEL_URL}`
-          : 'http://localhost:3000',
+        // On Vercel, the project's main address (its custom domain or
+        // <project>.vercel.app) rather than this one deployment's address, so
+        // link previews keep working after the next deploy.
+        process.env.VERCEL_PROJECT_PRODUCTION_URL
+          ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+          : process.env.VERCEL_URL
+            ? `https://${process.env.VERCEL_URL}`
+            : 'http://localhost:3000',
       ),
     NEXT_PUBLIC_ENABLE_EXPENSE_DOCUMENTS: z.preprocess(
       interpretEnvVarAsBool,
@@ -137,6 +142,12 @@ const envSchema = z
     // .trim() guards against a trailing CR from a CRLF (Windows) .env file: a
     // key ending in "\r" would otherwise fail authentication with a 401.
     ANTHROPIC_API_KEY: z.string().trim().optional(),
+    // How many times a day Claude may be asked: per browser, and in total
+    // for the whole app. Past either, the AI features quietly fall back to
+    // the free reading and the form. Keeps a leaked or abused endpoint from
+    // running up the bill.
+    AI_DAILY_LIMIT_PER_DEVICE: z.coerce.number().int().min(0).default(30),
+    AI_DAILY_LIMIT_TOTAL: z.coerce.number().int().min(0).default(500),
     // The Claude model the AI features use. Defaults to claude-opus-5-5.
     CLAUDE_MODEL: z.preprocess(
       interpretBlankEnvVarAsUndefined,

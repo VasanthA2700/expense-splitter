@@ -33,8 +33,8 @@ const SPLIT_MODE_LABELS: Record<SplitMode, RegExp> = {
   BY_AMOUNT: /By amount/,
 }
 
-/** GroupForm ships with three participant rows pre-filled (John / Jane / Jack). */
-const PREFILLED_PARTICIPANTS = 3
+/** A new GroupForm starts with two empty participant rows (you and a friend). */
+const PREFILLED_PARTICIPANTS = 2
 
 /**
  * The expenses list URL.

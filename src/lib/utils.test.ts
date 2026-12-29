@@ -1,5 +1,6 @@
 import { Currency } from './currency'
 import {
+  currencySymbol,
   dateOnlyToLocalDate,
   formatCurrency,
   formatDateOnly,
@@ -145,5 +146,23 @@ describe('formatDateOnly', () => {
     )
 
     expect(formatted).toBe('Aug 1, 2024')
+  })
+})
+
+describe('currencySymbol', () => {
+  it('shows ₹ for rupee groups, not "Rs"', () => {
+    expect(
+      currencySymbol({ currency: 'Rs', currencyCode: 'INR' }, 'en-US'),
+    ).toBe('₹')
+  })
+  it('keeps the symbol of groups without a currency code', () => {
+    expect(
+      currencySymbol({ currency: 'Rs', currencyCode: null }, 'en-US'),
+    ).toBe('Rs')
+  })
+  it('falls back to the stored symbol for an unknown code', () => {
+    expect(
+      currencySymbol({ currency: 'X', currencyCode: 'ZZZZ' }, 'en-US'),
+    ).toBe('X')
   })
 })

@@ -6,6 +6,10 @@ import { extractExpenseFromSentence } from './quick-entry-actions'
 var mockCreate = jest.fn()
 var mockFlags = { enableSentenceExtract: true }
 
+// The daily AI limit needs a request and a database; allow every call here.
+jest.mock('../../../../lib/ai-quota', () => ({
+  takeAiQuota: jest.fn(async () => true),
+}))
 jest.mock('@anthropic-ai/sdk', () => ({
   __esModule: true,
   default: class {
@@ -280,6 +284,14 @@ describe('extractExpenseFromSentence: safety', () => {
     expect((await run('lunch with Anu')).source).toBe('local')
     expect(mockCreate).not.toHaveBeenCalled()
     mockEnv.ANTHROPIC_API_KEY = 'sk-ant-test'
+  })
+
+  it('uses the free reading, without asking Claude, past the daily limit', async () => {
+    const { takeAiQuota } = jest.requireMock('../../../../lib/ai-quota')
+    takeAiQuota.mockResolvedValueOnce(false)
+    mockCreate.mockClear()
+    expect((await run('lunch with Anu')).source).toBe('local')
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('refuses when the feature is off', async () => {

@@ -13,7 +13,7 @@ import {
 import { amountAsMinorUnits, cn, formatCurrency } from '@/lib/utils'
 import { AlertTriangle, Check, Loader2, Pencil, Sparkles } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import { FormEvent, ReactNode, useState } from 'react'
+import { FormEvent, ReactNode, useEffect, useState } from 'react'
 
 /**
  * A box at the top of Add expense: type "paid 1240 for dinner with Ravi and
@@ -26,6 +26,7 @@ export function QuickEntry({
   activeUserId,
   onEdit,
   onConfirm,
+  onCheckingChange,
 }: {
   groupId: string
   participants: { id: string; name: string }[]
@@ -35,6 +36,8 @@ export function QuickEntry({
   onEdit: (result: QuickEntryResult) => void
   /** Fill the form with the result and save it. */
   onConfirm: (result: QuickEntryResult) => Promise<void>
+  /** Told when a result is shown for checking, and when it is gone again. */
+  onCheckingChange?: (checking: boolean) => void
 }) {
   const t = useTranslations('QuickEntry')
   const locale = useLocale()
@@ -43,6 +46,10 @@ export function QuickEntry({
     'idle',
   )
   const [result, setResult] = useState<QuickEntryResult | null>(null)
+  const checking = result !== null
+  useEffect(() => {
+    onCheckingChange?.(checking)
+  }, [checking, onCheckingChange])
 
   const nameOf = (id: string) =>
     participants.find((p) => p.id === id)?.name ?? '?'

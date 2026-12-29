@@ -86,11 +86,9 @@ export function GroupForm({
           information: '',
           currency: '',
           currencyCode: defaultCurrencyCode, // TODO: derive from the locale when not configured
-          participants: [
-            { name: t('Participants.John') },
-            { name: t('Participants.Jane') },
-            { name: t('Participants.Jack') },
-          ],
+          // Start empty: the first row is the person making the group, the
+          // second a friend. (Sample names here ended up in real groups.)
+          participants: [{ name: '' }, { name: '' }],
         },
   })
   const { fields, append, remove } = useFieldArray({
@@ -121,7 +119,10 @@ export function GroupForm({
         localStorage.setItem(`${group.id}-activeUser`, activeUser)
       }
     } else {
-      localStorage.setItem('newGroup-activeUser', activeUser)
+      // A new group's first row is "You": remember it as who's on this
+      // device, so "Paid by" starts as you and the group never asks.
+      const you = form.getValues('participants.0.name')?.trim()
+      localStorage.setItem('newGroup-activeUser', you || activeUser)
     }
   }
 
@@ -277,7 +278,13 @@ export function GroupForm({
                             <Input
                               className="text-base"
                               {...field}
-                              placeholder={t('Participants.new')}
+                              placeholder={
+                                group
+                                  ? t('Participants.new')
+                                  : index === 0
+                                    ? t('Participants.you')
+                                    : t('Participants.friend')
+                              }
                             />
                             {item.id &&
                             protectedParticipantIds.includes(item.id) ? (
@@ -334,52 +341,54 @@ export function GroupForm({
           </CardFooter>
         </Card>
 
-        <Card className="mb-4">
-          <CardHeader>
-            <CardTitle>{t('Settings.title')}</CardTitle>
-            <CardDescription>{t('Settings.description')}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid sm:grid-cols-2 gap-4">
-              {activeUser !== null && (
-                <FormItem>
-                  <FormLabel>{t('Settings.ActiveUserField.label')}</FormLabel>
-                  <FormControl>
-                    <Select
-                      onValueChange={(value) => {
-                        setActiveUser(value)
-                      }}
-                      defaultValue={activeUser}
-                    >
-                      <SelectTrigger>
-                        <SelectValue
-                          placeholder={t(
-                            'Settings.ActiveUserField.placeholder',
-                          )}
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {[
-                          { name: t('Settings.ActiveUserField.none') },
-                          ...form.watch('participants'),
-                        ]
-                          .filter((item) => item.name.length > 0)
-                          .map(({ name }) => (
-                            <SelectItem key={name} value={name}>
-                              {name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
-                  </FormControl>
-                  <FormDescription>
-                    {t('Settings.ActiveUserField.description')}
-                  </FormDescription>
-                </FormItem>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+        {group && (
+          <Card className="mb-4">
+            <CardHeader>
+              <CardTitle>{t('Settings.title')}</CardTitle>
+              <CardDescription>{t('Settings.description')}</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid sm:grid-cols-2 gap-4">
+                {activeUser !== null && (
+                  <FormItem>
+                    <FormLabel>{t('Settings.ActiveUserField.label')}</FormLabel>
+                    <FormControl>
+                      <Select
+                        onValueChange={(value) => {
+                          setActiveUser(value)
+                        }}
+                        defaultValue={activeUser}
+                      >
+                        <SelectTrigger>
+                          <SelectValue
+                            placeholder={t(
+                              'Settings.ActiveUserField.placeholder',
+                            )}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {[
+                            { name: t('Settings.ActiveUserField.none') },
+                            ...form.watch('participants'),
+                          ]
+                            .filter((item) => item.name.length > 0)
+                            .map(({ name }) => (
+                              <SelectItem key={name} value={name}>
+                                {name}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
+                    </FormControl>
+                    <FormDescription>
+                      {t('Settings.ActiveUserField.description')}
+                    </FormDescription>
+                  </FormItem>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+        )}
         <div className="flex mt-4 gap-2">
           <SubmitButton
             loadingContent={t(group ? 'Settings.saving' : 'Settings.creating')}

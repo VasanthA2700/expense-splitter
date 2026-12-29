@@ -184,13 +184,28 @@ const CurrencyButton = forwardRef<HTMLButtonElement, CurrencyButtonProps>(
 )
 CurrencyButton.displayName = 'CurrencyButton'
 
+/**
+ * The flag of the currency's country as an emoji (the first two letters of an
+ * ISO 4217 code are the country), drawn by the phone itself: no image from an
+ * outside site, so it works offline and tells nobody what was opened.
+ */
+export function currencyFlag(code?: string) {
+  if (!code || code.length < 2 || code.startsWith('X')) return '🌐'
+  return String.fromCodePoint(
+    ...code
+      .slice(0, 2)
+      .toUpperCase()
+      .split('')
+      .map((c) => 0x1f1e6 + c.charCodeAt(0) - 65),
+  )
+}
+
 function CurrencyLabel({ currency }: { currency: Currency }) {
-  const flagUrl = `https://flagcdn.com/h24/${
-    currency?.code.length ? currency.code.slice(0, 2).toLowerCase() : 'un'
-  }.png`
   return (
     <div className="flex items-center gap-3">
-      <img src={flagUrl} className="w-4" alt="" />
+      <span aria-hidden="true" className="w-4 text-base leading-none">
+        {currencyFlag(currency?.code)}
+      </span>
       {currency.name}
       {currency.code ? ` (${currency.code})` : ''}
     </div>

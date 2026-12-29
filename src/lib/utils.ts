@@ -103,6 +103,30 @@ export function formatCurrency(
   return formatted.replace('€', currency.symbol)
 }
 
+/**
+ * The short symbol to show beside an amount, such as ₹ for INR, in the
+ * person's locale. Groups made before currency codes keep their own symbol.
+ */
+export function currencySymbol(
+  group: Pick<Group, 'currency' | 'currencyCode'>,
+  locale: string,
+): string {
+  if (!group.currencyCode) return group.currency
+  try {
+    return (
+      new Intl.NumberFormat(locale, {
+        style: 'currency',
+        currency: group.currencyCode,
+        currencyDisplay: 'narrowSymbol',
+      })
+        .formatToParts(0)
+        .find((part) => part.type === 'currency')?.value ?? group.currency
+    )
+  } catch {
+    return group.currency
+  }
+}
+
 export function getCurrencyFromGroup(
   group: Pick<Group, 'currency' | 'currencyCode'>,
 ): Currency {

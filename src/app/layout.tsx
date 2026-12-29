@@ -132,6 +132,14 @@ function Content({ children }: { children: React.ReactNode }) {
               ),
             })}
           </p>
+          <p className="flex gap-4">
+            <Link href="/privacy" className="hover:text-foreground">
+              {t('Footer.privacy')}
+            </Link>
+            <Link href="/terms" className="hover:text-foreground">
+              {t('Footer.terms')}
+            </Link>
+          </p>
         </div>
       </footer>
       <Toaster />

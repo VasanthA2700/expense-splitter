@@ -250,3 +250,14 @@ model Session {
 
   @@index([userId])
 }
+
+// How many times Claude was asked today, per browser and in total, so the
+// AI features can't run up the bill (see lib/ai-quota.ts). Old days are
+// cleared as new ones are written.
+model AiUsage {
+  key   String
+  day   String
+  count Int    @default(0)
+
+  @@id([key, day])
+}

@@ -23,7 +23,9 @@ export const CreateGroup = ({
         // group is not lost if the user leaves before that.
         saveRecentGroup({ id: groupId, name: groupFormValues.name })
         await utils.groups.invalidate()
-        router.push(`/groups/${groupId}`)
+        // Open the share sheet straight away: the group is only useful once
+        // the others have the link.
+        router.push(`/groups/${groupId}/expenses?share=1`)
       }}
     />
   )

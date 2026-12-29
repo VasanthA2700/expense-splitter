@@ -63,6 +63,24 @@ export async function signOut() {
 }
 
 /**
+ * Delete the signed-in person's account: their email, name, photo, UPI ID,
+ * sessions and list of groups. The groups themselves, and the expenses in
+ * them, stay for the other people in them. Required by app stores for any
+ * app that lets people make an account.
+ */
+export async function deleteAccount() {
+  const user = await getCurrentUser()
+  if (!user) return false
+  await prisma.$transaction([
+    prisma.loginToken.deleteMany({ where: { email: user.email } }),
+    // Sessions and group links go with the user (onDelete: Cascade).
+    prisma.user.delete({ where: { id: user.id } }),
+  ])
+  await endSession()
+  return true
+}
+
+/**
  * Join this device's groups to the account, and return all the account's
  * groups, newest first. Returns null when nobody is signed in.
  */

@@ -1,6 +1,6 @@
 'use client'
 
-import { getProfile, saveProfile } from '@/app/account-actions'
+import { deleteAccount, getProfile, saveProfile } from '@/app/account-actions'
 import { Avatar } from '@/components/avatar'
 import { Button } from '@/components/ui/button'
 import {
@@ -28,6 +28,21 @@ export function ProfileForm() {
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined)
   const [saving, setSaving] = useState(false)
   const photoInput = useRef<HTMLInputElement>(null)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  async function onDelete() {
+    setDeleting(true)
+    const ok = await deleteAccount().catch(() => false)
+    setDeleting(false)
+    if (!ok) {
+      toast({ title: t('deleteFailed'), variant: 'destructive' })
+      return
+    }
+    toast({ title: t('deleted') })
+    // A full load, so the header and groups forget the signed-in state.
+    window.location.assign('/groups')
+  }
 
   useEffect(() => {
     getProfile()
@@ -179,6 +194,44 @@ export function ProfileForm() {
             </Button>
           </div>
         </form>
+
+        <div className="mt-8 border-t pt-6 flex flex-col gap-3">
+          <p className="font-medium">{t('deleteTitle')}</p>
+          <p className="text-sm text-muted-foreground">{t('deleteHelp')}</p>
+          {confirmingDelete ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium">{t('deleteConfirm')}</span>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={deleting}
+                onClick={onDelete}
+              >
+                {deleting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+                {t('deleteYes')}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={deleting}
+                onClick={() => setConfirmingDelete(false)}
+              >
+                {t('deleteCancel')}
+              </Button>
+            </div>
+          ) : (
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                className="text-destructive"
+                onClick={() => setConfirmingDelete(true)}
+              >
+                {t('deleteTitle')}
+              </Button>
+            </div>
+          )}
+        </div>
       </CardContent>
     </Card>
   )
