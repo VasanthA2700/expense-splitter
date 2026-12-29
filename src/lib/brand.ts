@@ -10,4 +10,4 @@ export const BRAND_MARIGOLD = '#F2A007'
  * Where people can write about privacy, deletion or anything else. Shown on
  * the privacy and terms pages; set it before publishing on an app store.
  */
-export const SUPPORT_EMAIL = ''
+export const SUPPORT_EMAIL = 'a2automateanything@gmail.com'
