@@ -235,7 +235,17 @@
       "categoryFieldDescription": "Select the income category.",
       "paidByField": {
         "label": "Received by",
-        "description": "Select the participant who received the income."
+        "description": "Select the participant who received the income.",
+        "placeholder": "Select a participant"
+      },
+      "recurrenceRule": {
+        "label": "Repeat",
+        "description": "For rent, bills and subscriptions: it is added again on its own, on the same day each month (or week, or year).",
+        "none": "Don’t repeat",
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "monthly": "Monthly",
+        "yearly": "Yearly"
       },
       "paidFor": {
         "title": "Received for",
@@ -343,7 +353,9 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "reimbursement": "Reimbursement",
-    "back": "Back"
+    "back": "Back",
+    "saveFailed": "Couldn’t save. Check your connection and try again.",
+    "saveGone": "This was deleted by someone else, so it can’t be saved."
   },
   "ExpenseDocumentsInput": {
     "TooBigToast": {
