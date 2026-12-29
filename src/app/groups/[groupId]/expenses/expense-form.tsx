@@ -43,7 +43,7 @@ import {
   convertToOriginalCurrency,
 } from '@/lib/currency-conversion'
 import { RuntimeFeatureFlags } from '@/lib/featureFlags'
-import { useActiveUser, useCurrencyRate } from '@/lib/hooks'
+import { fetchCurrencyRate, useActiveUser, useCurrencyRate } from '@/lib/hooks'
 import { QuickEntryResult } from '@/lib/quick-entry'
 import { randomId } from '@/lib/random'
 import {
@@ -356,8 +356,19 @@ export function ExpenseForm({
     return onSubmit(values, activeUserId ?? undefined)
   }
 
-  /** Fill the form from a typed sentence (see QuickEntry). */
-  const applyQuickEntry = (result: QuickEntryResult) => {
+  /** Fill the form from a typed or spoken sentence (see QuickEntry). */
+  const applyQuickEntry = async (result: QuickEntryResult) => {
+    // Spoken in another currency, such as USD in an INR group.
+    const spokenCurrency =
+      result.currencyCode &&
+      group.currencyCode &&
+      result.currencyCode !== group.currencyCode
+        ? getCurrency(result.currencyCode, locale)
+        : null
+    if (spokenCurrency?.code) {
+      await applyQuickEntryInOtherCurrency(result, spokenCurrency)
+      return
+    }
     const options = { shouldValidate: true, shouldDirty: true }
     // Amount, split mode and shares are set without marking them dirty: a
     // dirty BY_AMOUNT split is re-balanced evenly by the effect above, which
@@ -385,6 +396,54 @@ export function ExpenseForm({
       })),
       quiet,
     )
+  }
+
+  /**
+   * Fill the form from a sentence given in another currency: the original
+   * amount in that currency, converted at the day's rate. Each person's own
+   * amount becomes a share in proportion to it, which stays right whatever
+   * the rate. Without a rate the amount is left for the person to fill in.
+   */
+  const applyQuickEntryInOtherCurrency = async (
+    result: QuickEntryResult,
+    spokenCurrency: Currency,
+  ) => {
+    const options = { shouldValidate: true, shouldDirty: true }
+    const quiet = { shouldValidate: true }
+    if (result.title) form.setValue('title', result.title, options)
+    if (result.paidBy) form.setValue('paidBy', result.paidBy, options)
+    setIsIncome(false)
+    form.setValue('isReimbursement', false)
+    const splitMode = result.splitMode === 'BY_AMOUNT' ? 'BY_SHARES' : 'EVENLY'
+    form.setValue('splitMode', splitMode, quiet)
+    form.setValue(
+      'paidFor',
+      result.paidFor.map(({ participantId, amount }) => ({
+        participant: participantId,
+        shares: splitMode === 'BY_SHARES' ? String(amount ?? 0) : '1',
+      })),
+      quiet,
+    )
+    form.setValue('originalCurrency', spokenCurrency.code, options)
+    if (result.amount === null) return
+    form.setValue(
+      'originalAmount',
+      enforceCurrencyPattern(String(result.amount), spokenCurrency),
+      options,
+    )
+    const rate = await fetchCurrencyRate(
+      form.getValues('expenseDate') as Date,
+      spokenCurrency.code,
+      groupCurrency.code,
+    )
+    const converted =
+      rate !== null
+        ? convertToGroupCurrency(result.amount, rate, groupCurrency)
+        : null
+    if (rate !== null && converted !== null) {
+      form.setValue('conversionRate', rate, quiet)
+      form.setValue('amount', Number(converted), quiet)
+    }
   }
 
   const [isIncome, setIsIncome] = useState(Number(form.getValues().amount) < 0)
@@ -685,7 +744,7 @@ export function ExpenseForm({
                   form.setFocus('title')
                 }}
                 onConfirm={async (result) => {
-                  applyQuickEntry(result)
+                  await applyQuickEntry(result)
                   await form.handleSubmit(submit)()
                 }}
               />

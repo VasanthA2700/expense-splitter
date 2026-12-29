@@ -80,6 +80,11 @@ export type QuickEntryResult = {
   guessed: QuickEntryField[]
   /** Who read the sentence: the free rules, or Claude. */
   source?: 'local' | 'claude'
+  /**
+   * Another currency the amounts were given in, such as USD in an INR group.
+   * Absent or null means the group's own currency.
+   */
+  currencyCode?: string | null
 }
 
 export function buildSystemPrompt(
