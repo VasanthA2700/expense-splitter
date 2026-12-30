@@ -1,4 +1,5 @@
 import { getRuntimeFeatureFlags } from '@/lib/featureFlags'
+import { googleClientId } from '@/lib/google-client'
 import { getTranslations } from 'next-intl/server'
 import { notFound } from 'next/navigation'
 import { SignInForm } from './sign-in-form'
@@ -11,10 +12,12 @@ export async function generateMetadata() {
 }
 
 export default async function SignInPage() {
-  if (!(await getRuntimeFeatureFlags()).enableEmailSignIn) notFound()
+  const emailEnabled = (await getRuntimeFeatureFlags()).enableEmailSignIn
+  const clientId = googleClientId()
+  if (!emailEnabled && !clientId) notFound()
   return (
     <main className="flex-1 max-w-md w-full mx-auto px-4 py-10">
-      <SignInForm />
+      <SignInForm emailEnabled={emailEnabled} />
     </main>
   )
 }

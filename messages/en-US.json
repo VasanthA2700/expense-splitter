@@ -46,6 +46,12 @@
     "export": "Export",
     "exportJson": "Export to JSON",
     "exportCsv": "Export to CSV",
+    "saveToDrive": "Save to Google Drive",
+    "savingToDrive": "Saving to Google Drive…",
+    "savedToDrive": "Saved as a Google Sheet in your Drive.",
+    "openSheet": "Open",
+    "driveFailed": "Couldn't save to Google Drive. Try again.",
+    "driveBlocked": "Your browser blocked Google's window. Allow pop-ups and try again.",
     "searchPlaceholder": "Search for an expense…",
     "ActiveUserModal": {
       "title": "Who are you?",
@@ -728,8 +734,10 @@
     "title": "Sign in",
     "signIn": "Sign in",
     "description": "Sign in to see your groups on all your devices. We'll email you a link: no password needed.",
+    "descriptionGoogle": "Sign in to see your groups on all your devices.",
     "emailLabel": "Email",
     "send": "Email me a sign-in link",
+    "or": "or",
     "privacy": "We only store your email address. Friends can still open group links without signing in.",
     "checkEmail": "Check your email",
     "sentTo": "We sent a sign-in link to {email}. It works once, for 15 minutes.",
@@ -737,7 +745,8 @@
     "errors": {
       "invalid": "That doesn't look like an email address.",
       "tooMany": "We've sent a few links already. Use the latest one, or try again in 15 minutes.",
-      "failed": "Couldn't send the email. Try again in a moment."
+      "failed": "Couldn't send the email. Try again in a moment.",
+      "google": "Google sign-in didn't work. Try again in a moment."
     },
     "confirmTitle": "Sign in to Splitter",
     "confirm": "Sign in",

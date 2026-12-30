@@ -70,10 +70,17 @@ export async function redeemLoginToken(token: string, now = new Date()) {
     where: { tokenHash },
   })
   if (count !== 1 || login.expiresAt < now) return null
+  return startSession(login.email, now)
+}
 
+/**
+ * Sign in `email`, making the account the first time. Used by the email link
+ * and by Google sign-in, so the same address is the same account either way.
+ */
+export async function startSession(email: string, now = new Date()) {
   const user = await prisma.user.upsert({
-    where: { email: login.email },
-    create: { id: randomId(), email: login.email },
+    where: { email },
+    create: { id: randomId(), email },
     update: {},
   })
   const sessionToken = newToken()
