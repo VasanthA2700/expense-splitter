@@ -684,6 +684,25 @@
     "confirm": "Confirm",
     "edit": "Edit"
   },
+  "VoiceEntry": {
+    "speak": "Speak it",
+    "stop": "Done",
+    "language": "Language you'll speak",
+    "listening": "Listening… say who paid, how much, and who it's for.",
+    "heard": "Heard:",
+    "correct": "Correct by voice",
+    "correctHint": "Something wrong? Say the fix, such as \"this one is in US dollars\" or \"Ravi paid\".",
+    "currency": "Currency",
+    "converted": "Said in {from}. Converted to {to} at the day's rate when it fills in.",
+    "otherGroup": "You said the group \"{name}\", but this expense is going into this group.",
+    "switchGroup": "Add it to {name} instead",
+    "errors": {
+      "denied": "The microphone is blocked. Allow it for this site in your browser settings, then try again.",
+      "language": "Your browser can't listen in this language. Pick another, or type it.",
+      "nothing": "Didn't hear anything. Tap the microphone and speak again.",
+      "failed": "Couldn't listen just now. Try again, or type it."
+    }
+  },
   "SignIn": {
     "title": "Sign in",
     "signIn": "Sign in",

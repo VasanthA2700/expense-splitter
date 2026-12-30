@@ -75,12 +75,36 @@ type FrankfurterAPIResponse = {
   rate: number
 }[]
 
-const fetcher: Fetcher<FrankfurterAPIResponse> = (url: string) =>
+const fetchRates = (url: string) =>
   fetch(url).then(async (res) => {
     if (!res.ok)
       throw new TypeError('Unsuccessful response from API', { cause: res })
     return res.json() as Promise<FrankfurterAPIResponse>
   })
+const fetcher: Fetcher<FrankfurterAPIResponse> = fetchRates
+
+/**
+ * The rate for 1 `baseCurrency` in `targetCurrency` on a date, fetched once,
+ * outside a component (as `useCurrencyRate` does inside one). Null when there
+ * is no rate, or the request fails.
+ */
+export async function fetchCurrencyRate(
+  date: Date,
+  baseCurrency: string,
+  targetCurrency: string,
+): Promise<number | null> {
+  if (isNaN(date.getTime()) || !baseCurrency || !targetCurrency) return null
+  if (baseCurrency === targetCurrency) return 1
+  const dateString = date.toISOString().slice(0, 10)
+  try {
+    const data = await fetchRates(
+      `https://api.frankfurter.dev/v2/rates?date=${dateString}&base=${baseCurrency}&quotes=${targetCurrency}`,
+    )
+    return data.find(({ quote }) => quote === targetCurrency)?.rate ?? null
+  } catch {
+    return null
+  }
+}
 
 export function useCurrencyRate(
   date: Date,
