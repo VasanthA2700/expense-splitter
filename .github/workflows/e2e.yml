@@ -1,10 +1,12 @@
 name: E2E
 
-# Manually, or on release tags -- the same trigger as the Docker image build in
-# cd.yml. The app under test is built from this checkout, so this workflow is
-# independent of cd.yml and does not wait for the image to be published.
+# On every pull request, so a change that breaks what a person does in the
+# browser (on a desktop or on a phone, see e2e/phone) is caught before merge.
+# Also manually, and on release tags as before. The app under test is built
+# from this checkout, so this workflow does not depend on cd.yml.
 on:
   workflow_dispatch:
+  pull_request:
   push:
     tags: ['*']
 

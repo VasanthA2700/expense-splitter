@@ -39,6 +39,8 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      // e2e/phone holds the simulated-user tests, which run on a phone below.
+      testIgnore: /phone\//,
       use: {
         ...devices['Desktop Chrome'],
         // Must stay >= 768px wide: useMediaQuery('(min-width: 768px)') swaps
@@ -47,6 +49,18 @@ export default defineConfig({
         viewport: { width: 1280, height: 900 },
         // Locale drives next-intl (via Accept-Language) *and* Intl currency
         // formatting. Both must be pinned for text assertions to be stable.
+        locale: 'en-US',
+        timezoneId: 'UTC',
+      },
+    },
+    {
+      // Simulated people on a phone: odd inputs, several people in one group,
+      // a bad connection. Narrow on purpose, so Drawers render instead of
+      // Dialogs and Popovers, which is what phone users actually get.
+      name: 'phone',
+      testMatch: /phone\/.*\.spec\.ts/,
+      use: {
+        ...devices['Pixel 7'],
         locale: 'en-US',
         timezoneId: 'UTC',
       },

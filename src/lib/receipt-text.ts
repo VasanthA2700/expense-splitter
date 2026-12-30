@@ -25,12 +25,24 @@ const TOTAL_WORDS =
   /\b(grand\s*total|net\s*total|total\s*amount|amount\s*due|amount\s*payable|bill\s*amount|net\s*amount|total|balance\s*due|to\s*pay)\b/i
 const SUBTOTAL_WORDS = /\b(sub\s*-?\s*total|subtotal|item\s*total|gross)\b/i
 const EXTRA_WORDS =
-  /\b(c?gst|s?gst|igst|[cs][o0c][s5]t(?=\s*[@\d])|vat|tax|cess|service\s*charge|service|svc|tip|delivery|packing|packaging|round\s*off|rounding|discount|offer|coupon|savings?)\b/i
+  /\b(c?gst|s?gst|igst|[cs][o0c][s5]t(?=\s*[@\d])|vat|tax(?:es)?|cess|service\s*charge|service|svc|tip|delivery|packing|packaging|round\s*off|rounding|discount|offer|coupon|savings?)\b/i
 const DISCOUNT_WORDS = /\b(discount|offer|coupon|savings?|less)\b/i
 const SKIP_WORDS =
   /\b(cash|card|upi|change|tendered|paid|visa|mastercard|gstin|fssai|invoice|bill\s*no|table|covers?|pax|phone|tel|mob|order\s*no|token|thank|qty|rate|amount$|cashier|server|steward|date|time)\b/i
 const DATE =
   /\b(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})\b|\b(\d{4})-(\d{2})-(\d{2})\b/
+// "27 Dec 2026", "27-Dec-26", as on delivery apps and many printers.
+const MONTHS = 'jan feb mar apr may jun jul aug sep oct nov dec'.split(' ')
+const DATE_WORDS =
+  /\b(\d{1,2})[\s\-/.]*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s\-/.,]*(\d{2,4})\b/i
+// "Order 087213, Dec 2026": a month and year at the end of the line.
+const MONTH_YEAR_END =
+  /\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[\s,.\-/]*\d{4}$/i
+// "Items: 13", "No. of items 5": a count, not a price.
+const COUNT_LINE =
+  /^(?:total\s*)?(?:no\.?\s*of\s*)?(?:items?|qty|quantity)\s*[:#]?\s*\d+$/i
+// "Amount: Rs 2000.00" on a slip with no total line (fuel, single-item bills).
+const AMOUNT_LINE = /^\s*(?:net\s*)?amount\b/i
 
 function toNumber(whole: string, fraction?: string) {
   return (
@@ -48,7 +60,17 @@ function cleanName(name: string) {
 
 function readDate(text: string): string | null {
   const m = DATE.exec(text)
-  if (!m) return null
+  if (!m) {
+    const w = DATE_WORDS.exec(text)
+    if (!w) return null
+    let year = Number(w[3])
+    if (year < 100) year += 2000
+    const month = MONTHS.indexOf(w[2].slice(0, 3).toLowerCase()) + 1
+    const day = Number(w[1])
+    if (day < 1 || day > 31) return null
+    const pad = (n: number) => String(n).padStart(2, '0')
+    return `${year}-${pad(month)}-${pad(day)}`
+  }
   let year: number, month: number, day: number
   if (m[4]) {
     year = Number(m[4])
@@ -78,6 +100,7 @@ export function parseReceiptText(text: string): LocalReceipt {
   const totals: number[] = []
   let subtotal: number | null = null
   let merchant = ''
+  const amountLines: number[] = []
 
   for (const line of lines) {
     const match = PRICE_AT_END.exec(line)
@@ -89,6 +112,20 @@ export function parseReceiptText(text: string): LocalReceipt {
       continue
     }
     if (price === null || !/\p{L}/u.test(name)) continue
+    // A date's year ("Bill Dt: 23/12/26", "27 Dec 2026") or a count of items
+    // ("Items: 13") ends in a number too, but is never a price.
+    if (
+      DATE.test(line) ||
+      DATE_WORDS.test(line) ||
+      MONTH_YEAR_END.test(line) ||
+      COUNT_LINE.test(line)
+    ) {
+      continue
+    }
+    if (AMOUNT_LINE.test(name) && !TOTAL_WORDS.test(name)) {
+      amountLines.push(price)
+      continue
+    }
 
     if (SUBTOTAL_WORDS.test(name)) {
       subtotal = price
@@ -116,24 +153,74 @@ export function parseReceiptText(text: string): LocalReceipt {
   }
 
   // The last total line is usually the grand total.
-  const total = totals.length ? totals[totals.length - 1] : null
-  const extrasSum = extras.reduce((sum, extra) => sum + extra.price, 0)
+  let total = totals.length
+    ? totals[totals.length - 1]
+    : amountLines.length
+      ? amountLines[amountLines.length - 1]
+      : null
   // Within rounding: a misread digit is never this small.
   const close = (a: number, b: number) => Math.abs(a - b) <= 1
+
+  // A blurry photo can turn every ".00" into ".09" (and ".50" into ".59").
+  // When the bill only adds up with those 9s read as 0s, read them so.
+  const repairPaise = (n: number) =>
+    Math.round(n * 100) % 10 === 9 ? round2(n - 0.09) : n
+  if (total !== null && items.length) {
+    const exact = (a: number, b: number) => Math.abs(a - b) < 0.005
+    const extrasNow = extras.reduce((t, e) => t + e.price, 0)
+    const repairedItems = items.map((i) => repairPaise(i.price))
+    const repairedExtras = extras.map((e) =>
+      e.price < 0 ? -repairPaise(-e.price) : repairPaise(e.price),
+    )
+    const repairedTotal = repairPaise(total)
+    const repairedSum = round2(
+      repairedItems.reduce((a, b) => a + b, 0) +
+        repairedExtras.reduce((a, b) => a + b, 0),
+    )
+    if (
+      !exact(sum(items) + extrasNow, total) &&
+      exact(repairedSum, repairedTotal)
+    ) {
+      repairedItems.forEach((price, i) => (items[i].price = price))
+      repairedExtras.forEach((price, i) => (extras[i].price = price))
+      total = repairedTotal
+      if (subtotal !== null) subtotal = repairPaise(subtotal)
+    }
+  }
+
+  const extrasSum = extras.reduce((sum, extra) => sum + extra.price, 0)
 
   // OCR often turns a 0 into a 6 or an 8. When the items don't make the
   // subtotal (or the total less tax), try the other readings of one or two
   // prices, and keep the one combination that adds up.
-  const target = subtotal ?? (total !== null ? round2(total - extrasSum) : null)
-  if (target !== null && !close(sum(items), target)) {
+  // The subtotal line can be misread too, so the total less tax is a second
+  // target when the first finds nothing.
+  const targets = [
+    subtotal,
+    total !== null ? round2(total - extrasSum) : null,
+  ].filter((t): t is number => t !== null)
+  for (const target of targets) {
+    // Exact, not within a rupee: "150.09" for 150.00 is a misread too.
+    if (Math.abs(sum(items) - target) < 0.005) break
     const fixed = reconcile(
       items.map((item) => item.price),
       alternatives,
       target,
     )
-    if (fixed) fixed.forEach((price, i) => (items[i].price = price))
+    if (fixed) {
+      fixed.forEach((price, i) => (items[i].price = price))
+      break
+    }
   }
   const itemsSum = sum(items)
+  // A total one misread digit away from what the lines add up to ("612.09"
+  // for 612.00) is read as the lines' sum.
+  if (total !== null && items.length) {
+    const computed = round2(itemsSum + extrasSum)
+    if (computed !== total && misreads(total).includes(computed)) {
+      total = computed
+    }
+  }
 
   // Sure only when the numbers agree: the items, plus tax and the like, make
   // the total (or the items make the subtotal).
@@ -144,6 +231,8 @@ export function parseReceiptText(text: string): LocalReceipt {
       (subtotal !== null &&
         close(itemsSum, subtotal) &&
         close(subtotal + extrasSum, total)))
+  // A slip with one amount and no items (fuel, parking) is fine as it is.
+  const single = items.length === 0 && total !== null && totals.length === 0
 
   return {
     merchant,
@@ -151,7 +240,7 @@ export function parseReceiptText(text: string): LocalReceipt {
     items,
     extras,
     total,
-    confident,
+    confident: confident || single,
   }
 }
 

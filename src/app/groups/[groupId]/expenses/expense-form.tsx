@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useToast } from '@/components/ui/use-toast'
 import { RecurrenceRule, SplitMode } from '@/generated/prisma/browser'
 import { Locale } from '@/i18n/request'
 import { useAnalytics } from '@/lib/analytics/context'
@@ -86,6 +87,12 @@ import { QuickEntry } from './quick-entry'
  * values, so a third decimal would fail it invisibly. A rate keeps them all.
  */
 const enforceCurrencyPattern = (value: string, currency?: Currency) => {
+  // A pasted "1,500", "1,50,000" or "1,234.50" groups thousands: without
+  // this the first comma became the decimal point and 1,500 saved as 1.50.
+  // A comma typed on its own ("12,5") is still read as a decimal point.
+  if (/^\s*-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?\s*$/.test(value)) {
+    value = value.replace(/,/g, '')
+  }
   const number = value
     .replace(/^\s*-/, '_') // replace leading minus with _
     .replace(/[.,]/, '#') // replace first comma with #
@@ -198,6 +205,7 @@ export function ExpenseForm({
   readOnly?: boolean
 }) {
   const t = useTranslations('ExpenseForm')
+  const { toast } = useToast()
   const locale = useLocale() as Locale
   const isCreate = expense === undefined
   const searchParams = useSearchParams()
@@ -355,7 +363,18 @@ export function ExpenseForm({
       // still be saved with a rate but no amount to apply it to.
       delete values.conversionRate
     }
-    return onSubmit(values, activeUserId ?? undefined)
+    try {
+      await onSubmit(values, activeUserId ?? undefined)
+    } catch (error) {
+      // Without this a failed save left the button spinning or idle with no
+      // word to the person, and the error surfaced only as an uncaught crash.
+      const gone =
+        error instanceof Error && /not found/i.test(error.message ?? '')
+      toast({
+        title: t(gone ? 'saveGone' : 'saveFailed'),
+        variant: 'destructive',
+      })
+    }
   }
 
   // While a typed sentence is shown for checking, the empty form below would
