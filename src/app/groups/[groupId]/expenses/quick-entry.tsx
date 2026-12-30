@@ -1,19 +1,48 @@
 'use client'
 
 import { extractExpenseFromSentence } from '@/app/groups/[groupId]/expenses/quick-entry-actions'
+import { getRecentGroups } from '@/app/groups/recent-groups-helpers'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Currency } from '@/lib/currency'
+import { Locale } from '@/i18n/request'
+import { Currency, getCurrency } from '@/lib/currency'
 import {
   QuickEntryField,
   QuickEntryResult,
   SENTENCE_LIMIT,
 } from '@/lib/quick-entry'
 import { amountAsMinorUnits, cn, formatCurrency } from '@/lib/utils'
-import { AlertTriangle, Check, Loader2, Pencil, Sparkles } from 'lucide-react'
+import {
+  sameGroupName,
+  VoiceEntryResult,
+  VoiceLanguage,
+} from '@/lib/voice-entry'
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  Loader2,
+  Pencil,
+  Sparkles,
+} from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
+import { useRouter } from 'next/navigation'
 import { FormEvent, ReactNode, useEffect, useState } from 'react'
+import { VoiceButton } from './voice-button'
+import { extractExpenseFromSpeech } from './voice-entry-actions'
+
+/** What was said, carried to another group's page when the speaker named it. */
+const PENDING_VOICE_KEY = 'pendingVoiceEntry'
+type PendingVoice = {
+  groupId: string
+  utterances: string[]
+  language: VoiceLanguage
+}
+
+const isVoiceResult = (
+  result: QuickEntryResult | VoiceEntryResult | null,
+): result is VoiceEntryResult => !!result && 'utterances' in result
 
 /**
  * A box at the top of Add expense: type "paid 1240 for dinner with Ravi and
@@ -40,12 +69,17 @@ export function QuickEntry({
   onCheckingChange?: (checking: boolean) => void
 }) {
   const t = useTranslations('QuickEntry')
-  const locale = useLocale()
+  const tv = useTranslations('VoiceEntry')
+  const locale = useLocale() as Locale
+  const router = useRouter()
   const [sentence, setSentence] = useState('')
   const [state, setState] = useState<'idle' | 'loading' | 'error' | 'saving'>(
     'idle',
   )
-  const [result, setResult] = useState<QuickEntryResult | null>(null)
+  const [result, setResult] = useState<
+    QuickEntryResult | VoiceEntryResult | null
+  >(null)
+  const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage | null>(null)
   const checking = result !== null
   useEffect(() => {
     onCheckingChange?.(checking)
@@ -53,8 +87,86 @@ export function QuickEntry({
 
   const nameOf = (id: string) =>
     participants.find((p) => p.id === id)?.name ?? '?'
+  // Amounts are shown in the currency they were spoken in.
+  const shownCurrency = result?.currencyCode
+    ? getCurrency(result.currencyCode, locale)
+    : currency
   const money = (amount: number) =>
-    formatCurrency(currency, amountAsMinorUnits(amount, currency), locale)
+    formatCurrency(
+      shownCurrency,
+      amountAsMinorUnits(amount, shownCurrency),
+      locale,
+    )
+
+  /** Read every try so far: the first sentence and any spoken corrections. */
+  const understandSpeech = async (
+    utterances: string[],
+    language: VoiceLanguage,
+  ) => {
+    setState('loading')
+    setVoiceLanguage(language)
+    if (utterances.length === 1) {
+      setSentence(utterances[0])
+      setResult(null)
+    }
+    try {
+      setResult(
+        await extractExpenseFromSpeech({
+          groupId,
+          utterances,
+          language,
+          activeUserId,
+        }),
+      )
+      setState('idle')
+    } catch {
+      setState('error')
+    }
+  }
+
+  // A later try corrects the one being checked; otherwise it starts afresh.
+  const hear = (text: string, language: VoiceLanguage) =>
+    understandSpeech(
+      isVoiceResult(result) ? [...result.utterances, text] : [text],
+      language,
+    )
+
+  // Picked up after switching here from another group (see below).
+  useEffect(() => {
+    const raw = sessionStorage.getItem(PENDING_VOICE_KEY)
+    if (!raw) return
+    sessionStorage.removeItem(PENDING_VOICE_KEY)
+    try {
+      const pending = JSON.parse(raw) as PendingVoice
+      if (pending.groupId === groupId && pending.utterances?.length) {
+        understandSpeech(pending.utterances, pending.language)
+      }
+    } catch {
+      // Ignore anything unreadable.
+    }
+    // Once, on arrival.
+  }, [groupId])
+
+  // The group the speaker named, when it is one of theirs on this device.
+  const namedGroup =
+    isVoiceResult(result) && result.otherGroupName
+      ? (getRecentGroups().find(
+          (g) =>
+            g.id !== groupId &&
+            sameGroupName(result.otherGroupName as string, g.name),
+        ) ?? null)
+      : null
+
+  const switchGroup = () => {
+    if (!namedGroup || !isVoiceResult(result) || !voiceLanguage) return
+    const pending: PendingVoice = {
+      groupId: namedGroup.id,
+      utterances: result.utterances,
+      language: voiceLanguage,
+    }
+    sessionStorage.setItem(PENDING_VOICE_KEY, JSON.stringify(pending))
+    router.push(`/groups/${namedGroup.id}/expenses/create`)
+  }
 
   const understand = async (event: FormEvent) => {
     event.preventDefault()
@@ -114,6 +226,14 @@ export function QuickEntry({
           </Button>
         </div>
 
+        {!result && (
+          <VoiceButton
+            label={tv('speak')}
+            disabled={state === 'loading'}
+            onHeard={hear}
+          />
+        )}
+
         {state === 'error' && (
           <p className="text-sm text-destructive">{t('error')}</p>
         )}
@@ -124,6 +244,21 @@ export function QuickEntry({
             data-testid="quick-entry-check"
           >
             <div className="font-medium">{t('checkTitle')}</div>
+            {isVoiceResult(result) && (
+              <div className="text-sm text-muted-foreground">
+                <span>{tv('heard')}</span>
+                <ol
+                  className="list-decimal ml-5"
+                  data-testid="voice-entry-heard"
+                >
+                  {result.utterances.map((u, i) => (
+                    <li key={i} lang={voiceLanguage ?? undefined}>
+                      “{u}”
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               <Row
                 label={t('what')}
@@ -139,6 +274,14 @@ export function QuickEntry({
               >
                 {result.amount !== null ? money(result.amount) : t('missing')}
               </Row>
+              {result.currencyCode && (
+                <Row label={tv('currency')} guessed={false} guessLabel="">
+                  {tv('converted', {
+                    from: result.currencyCode,
+                    to: currency.code,
+                  })}
+                </Row>
+              )}
               <Row
                 label={t('paidBy')}
                 guessed={result.guessed.includes('payer')}
@@ -173,10 +316,46 @@ export function QuickEntry({
               </p>
             )}
 
+            {isVoiceResult(result) && result.otherGroupName && (
+              <div className="flex flex-col gap-2 text-sm text-amber-700 dark:text-amber-400">
+                <p className="flex gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  {tv('otherGroup', { name: result.otherGroupName })}
+                </p>
+                {namedGroup && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-fit"
+                    onClick={switchGroup}
+                  >
+                    {tv('switchGroup', { name: namedGroup.name })}
+                    <ArrowRight className="w-4 h-4 ml-2" />
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {isVoiceResult(result) && (
+              <div className="flex flex-col gap-1">
+                <p className="text-sm text-muted-foreground">
+                  {tv('correctHint')}
+                </p>
+                <VoiceButton
+                  label={tv('correct')}
+                  disabled={state === 'loading' || state === 'saving'}
+                  onHeard={hear}
+                />
+                {state === 'loading' && (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                )}
+              </div>
+            )}
+
             <div className="flex gap-2">
               <Button
                 type="button"
-                disabled={!canConfirm || state === 'saving'}
+                disabled={!canConfirm || state !== 'idle'}
                 onClick={async () => {
                   setState('saving')
                   try {
