@@ -33,7 +33,9 @@
   },
   "Footer": {
     "madeIn": "Split expenses with friends, in any currency.",
-    "builtBy": "Free and <source>open source</source>."
+    "builtBy": "Free and <source>open source</source>.",
+    "privacy": "Privacy",
+    "terms": "Terms"
   },
   "Expenses": {
     "title": "Expenses",
@@ -133,7 +135,15 @@
       "text": "This group does not exist.",
       "link": "Go to recently visited groups"
     },
-    "tabsLabel": "Group sections"
+    "tabsLabel": "Group sections",
+    "tabsShort": {
+      "expenses": "Expenses",
+      "balances": "Balances",
+      "information": "Info",
+      "stats": "Stats",
+      "activity": "Activity",
+      "edit": "Settings"
+    }
   },
   "GroupForm": {
     "title": "Group information",
@@ -159,13 +169,12 @@
     },
     "Participants": {
       "title": "Participants",
-      "description": "Enter the name for each participant.",
+      "description": "Start with your own name, then add the people you're sharing with.",
       "protectedParticipant": "This participant is part of expenses, and can not be removed.",
       "new": "New",
       "add": "Add participant",
-      "John": "John",
-      "Jane": "Jane",
-      "Jack": "Jack"
+      "you": "Your name",
+      "friend": "A friend's name"
     },
     "Settings": {
       "title": "Local settings",
@@ -226,7 +235,17 @@
       "categoryFieldDescription": "Select the income category.",
       "paidByField": {
         "label": "Received by",
-        "description": "Select the participant who received the income."
+        "description": "Select the participant who received the income.",
+        "placeholder": "Select a participant"
+      },
+      "recurrenceRule": {
+        "label": "Repeat",
+        "description": "For rent, bills and subscriptions: it is added again on its own, on the same day each month (or week, or year).",
+        "none": "Don’t repeat",
+        "daily": "Daily",
+        "weekly": "Weekly",
+        "monthly": "Monthly",
+        "yearly": "Yearly"
       },
       "paidFor": {
         "title": "Received for",
@@ -334,7 +353,9 @@
     "saving": "Saving…",
     "cancel": "Cancel",
     "reimbursement": "Reimbursement",
-    "back": "Back"
+    "back": "Back",
+    "saveFailed": "Couldn’t save. Check your connection and try again.",
+    "saveGone": "This was deleted by someone else, so it can’t be saved."
   },
   "ExpenseDocumentsInput": {
     "TooBigToast": {
@@ -860,7 +881,14 @@
     "privacy": "Your name, photo and UPI ID are shown in groups where you picked who you are. Your email ({email}) is never shown.",
     "save": "Save profile",
     "saved": "Profile saved",
-    "failed": "Couldn't save. Try again."
+    "failed": "Couldn't save. Try again.",
+    "deleteTitle": "Delete my account",
+    "deleteHelp": "Removes your email, name, photo and UPI ID for good. Your groups and the expenses in them stay for your friends.",
+    "deleteConfirm": "Delete it for good?",
+    "deleteYes": "Yes, delete my account",
+    "deleteCancel": "Keep it",
+    "deleted": "Your account was deleted.",
+    "deleteFailed": "Couldn't delete your account. Try again."
   },
   "Repeating": {
     "title": "Repeating",

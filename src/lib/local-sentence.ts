@@ -19,6 +19,9 @@ const EVERYONE =
 // Words that start a sentence about money the speaker paid or spent.
 const SPEAKER_PAID_START =
   /^\s*(paid|spent|gave|bought|pay|paying|i paid|i spent|i gave|maine|mainne)\b/
+// Words that put the speaker among the people sharing ("with me", "for us").
+const SPEAKER_SHARES =
+  /(?:^|[^\p{L}])(me|us|we|myself|mujhe|hum|humne|meri|mera)(?=$|[^\p{L}])/u
 const PAYMENT_VERBS = '(?:paid|pays|has paid|spent|gave|bought|ne)'
 // Words that end a list of names or a description.
 const STOP_WORDS = new Set(
@@ -58,11 +61,15 @@ export function parseSentenceLocally(
 
   // Amount: one number is clear; several may be an uneven split, which is
   // left to Claude.
-  const amounts = Array.from(text.matchAll(AMOUNT)).map((m) => {
-    const whole = Number(m[1].replace(/,/g, ''))
-    const value = whole + (m[2] ? Number(`0.${m[2]}`) : 0)
-    return m[3] ? value * 1000 : value
-  })
+  // "3 x 250" is one amount: the product.
+  const times = /(\d+)\s*[x×*]\s*(\d+(?:\.\d{1,2})?)/.exec(text)
+  const amounts = times
+    ? [Number(times[1]) * Number(times[2])]
+    : Array.from(text.matchAll(AMOUNT)).map((m) => {
+        const whole = Number(m[1].replace(/,/g, ''))
+        const value = whole + (m[2] ? Number(`0.${m[2]}`) : 0)
+        return m[3] ? value * 1000 : value
+      })
   const amount = amounts.length ? Math.max(...amounts) : null
   if (amount === null || amount <= 0) guessed.add('amount')
   const amountClear = amounts.length === 1 && amount !== null && amount > 0
@@ -137,8 +144,63 @@ export function parseSentenceLocally(
   // Who shares it.
   let shared: string[]
   let participantsClear = true
-  if (everyone) {
+  const firstNameOf = (p: { name: string }) => nameOf(p).split(/\s+/)[0]
+  const countOf = (word: string) =>
+    text.match(
+      new RegExp(`(?:^|[^\\p{L}])${escapeRegExp(word)}(?=$|[^\\p{L}])`, 'gu'),
+    )?.length ?? 0
+  // A payer named once, as the payer ("Ravi paid 600 for petrol"), says
+  // nothing about who shares it: like a sentence with no names, that's
+  // everyone. Before, this split it to the payer alone, marked as sure.
+  const payer = participants.find((p) => p.id === paidBy)
+  const payerNamedOnlyAsPayer =
+    !!payer &&
+    payer.id !== speaker?.id &&
+    mentioned.some((p) => p.id === payer.id) &&
+    countOf(firstNameOf(payer)) === 1
+  const others = mentioned.filter(
+    (p) => !(payerNamedOnlyAsPayer && p.id === paidBy),
+  )
+  const speakerShares = !!speaker && SPEAKER_SHARES.test(text)
+  const excluded = mentioned.filter((p) =>
+    new RegExp(
+      `\\b(?:except|minus|but not|not)\\s+(?:for\\s+)?${escapeRegExp(firstNameOf(p))}\\b`,
+      'u',
+    ).test(text),
+  )
+  const lastFor = text.lastIndexOf(' for ')
+  const forOnly =
+    others.length > 0 &&
+    !speakerShares &&
+    lastFor !== -1 &&
+    !/\b(with|between|among|saath|sath)\b/.test(text) &&
+    others.every((p) => wordRegExp(firstNameOf(p)).test(text.slice(lastFor)))
+  const transfer = others.find((p) =>
+    new RegExp(
+      `\\b(?:gave|lent|sent|transferred|returned)\\s+${escapeRegExp(firstNameOf(p))}\\b`,
+      'u',
+    ).test(text),
+  )
+  if (excluded.length && (everyone || others.length === excluded.length)) {
+    // "everyone except Ravi"
+    const out = new Set(excluded.map((p) => p.id))
+    shared = participants.filter((p) => !out.has(p.id)).map((p) => p.id)
+  } else if (everyone) {
     shared = participants.map((p) => p.id)
+  } else if (transfer) {
+    // "gave Ravi 500": money handed to one person, not a shared cost.
+    shared = [transfer.id]
+    participantsClear = false
+    guessed.add('participants')
+  } else if (mentioned.length && !others.length && !speakerShares) {
+    shared = participants.map((p) => p.id)
+  } else if (forOnly) {
+    // "paid 300 for Anu": only the people it was for.
+    shared = participants
+      .filter((p) => others.some((o) => o.id === p.id))
+      .map((p) => p.id)
+    participantsClear = false
+    guessed.add('participants')
   } else if (mentioned.length) {
     const ids = new Set(mentioned.map((p) => p.id))
     if (paidBy) ids.add(paidBy)
@@ -172,7 +234,7 @@ export function parseSentenceLocally(
     !!title &&
     participantsClear &&
     unknownNames.size === 0 &&
-    !/\b(each|per head|per person|owes|owe|only|alone|except|minus)\b/.test(
+    !/\b(each|per head|per person|owes|owe|only|alone|except|minus|gave|lent)\b/.test(
       text,
     )
 

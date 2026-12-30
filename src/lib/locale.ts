@@ -27,7 +27,9 @@ export async function getUserLocale() {
   let locale
 
   // Prio 1: use existing cookie
-  locale = (await cookies()).get(COOKIE_NAME)?.value
+  // A cookie left from when more languages were offered is ignored.
+  const cookie = (await cookies()).get(COOKIE_NAME)?.value
+  locale = locales.find((l) => l === cookie)
 
   // Prio 2: use `accept-language` header
   // Prio 3: use default locale

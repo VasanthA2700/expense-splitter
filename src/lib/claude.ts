@@ -82,6 +82,10 @@ export async function tryClaudeForJson<T>(
   }
   if (!isClaudeConfigured()) return null
   try {
+    // Imported here so this module still loads in tests and scripts without
+    // a request (the quota reads the request's cookies).
+    const { takeAiQuota } = await import('./ai-quota')
+    if (!(await takeAiQuota())) return null
     return await askClaudeForJson(args)
   } catch (error) {
     console.warn('[claude] Request failed, using the fallback:', error)

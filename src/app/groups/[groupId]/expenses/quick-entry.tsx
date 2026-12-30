@@ -55,6 +55,7 @@ export function QuickEntry({
   activeUserId,
   onEdit,
   onConfirm,
+  onCheckingChange,
 }: {
   groupId: string
   participants: { id: string; name: string }[]
@@ -64,6 +65,8 @@ export function QuickEntry({
   onEdit: (result: QuickEntryResult) => void
   /** Fill the form with the result and save it. */
   onConfirm: (result: QuickEntryResult) => Promise<void>
+  /** Told when a result is shown for checking, and when it is gone again. */
+  onCheckingChange?: (checking: boolean) => void
 }) {
   const t = useTranslations('QuickEntry')
   const tv = useTranslations('VoiceEntry')
@@ -77,6 +80,10 @@ export function QuickEntry({
     QuickEntryResult | VoiceEntryResult | null
   >(null)
   const [voiceLanguage, setVoiceLanguage] = useState<VoiceLanguage | null>(null)
+  const checking = result !== null
+  useEffect(() => {
+    onCheckingChange?.(checking)
+  }, [checking, onCheckingChange])
 
   const nameOf = (id: string) =>
     participants.find((p) => p.id === id)?.name ?? '?'

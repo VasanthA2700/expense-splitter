@@ -108,3 +108,71 @@ describe('parseSentenceLocally: not sure, so Claude or the user decides', () => 
     ).toBe(false)
   })
 })
+
+// Everyday sentences, as people in India type them. Each one was read wrong
+// before, or is a common shape worth keeping right: the payer named only as
+// the payer means everyone shares it, "for Anu" means only Anu, and so on.
+describe('everyday sentences', () => {
+  const P = [
+    { id: 'v', name: 'Vasu' },
+    { id: 'r', name: 'Ravi' },
+    { id: 'a', name: 'Anu' },
+    { id: 'p', name: 'Priya Sharma' },
+    { id: 'k', name: 'Karthik' },
+  ]
+  const ALL = ['a', 'k', 'p', 'r', 'v']
+  it.each([
+    ['paid 1240 for dinner with Ravi and Anu', 1240, 'v', ['a', 'r', 'v']],
+    ['Ravi paid 600 for petrol', 600, 'r', ALL],
+    ['Karthik ne 800 diye movie tickets ke liye', 800, 'k', ALL],
+    ['Rs 1,200 groceries paid by Priya', 1200, 'p', ALL],
+    ['Karthik paid 2 thousand for the cylinder', 2000, 'k', ALL],
+    ['Priya paid for parking 100', 100, 'p', ALL],
+    ['Anu paid 350 for snacks for me and her', 350, 'a', ['a', 'v']],
+    ['maine 500 diye chai ke liye sab ke saath', 500, 'v', ALL],
+    [
+      'spent 2k on drinks with Ravi Anu and Karthik',
+      2000,
+      'v',
+      ['a', 'k', 'r', 'v'],
+    ],
+    ['Ravi paid 900 for lunch, only Ravi and Karthik', 900, 'r', ['k', 'r']],
+    ['paid 300 for Anu', 300, 'v', ['a']],
+    ['paid 450.50 for medicines for Anu', 450.5, 'v', ['a']],
+    ['1200 rent share paid by Karthik for Ravi', 1200, 'k', ['r']],
+    ['gave Ravi 500 for fuel', 500, 'v', ['r']],
+    [
+      'I paid 1000 for Ravi’s birthday cake, everyone except Ravi',
+      1000,
+      'v',
+      ['a', 'k', 'p', 'v'],
+    ],
+    [
+      'I paid 3 x 250 for movie tickets for me Anu and Priya',
+      750,
+      'v',
+      ['a', 'p', 'v'],
+    ],
+    ['Anu spent 1,50,000 on the Goa trip for everyone', 150000, 'a', ALL],
+    [
+      'Swiggy order 540 for me and karthik paid by karthik',
+      540,
+      'k',
+      ['k', 'v'],
+    ],
+  ] as [string, number, string, string[]][])(
+    '%s',
+    (sentence, amount, payer, sharers) => {
+      const r = parseSentenceLocally(sentence, P, 'v')
+      expect(r.amount).toBe(amount)
+      expect(r.paidBy).toBe(payer)
+      expect(r.paidFor.map((x) => x.participantId).sort()).toEqual(sharers)
+    },
+  )
+
+  it('is not sure of money handed to one person, so Claude or the user checks', () => {
+    expect(
+      parseSentenceLocally('gave Ravi 500 for fuel', P, 'v').confident,
+    ).toBe(false)
+  })
+})

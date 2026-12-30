@@ -4,6 +4,8 @@ import { extractCategoryFromTitle } from './expense-form-actions'
 // evaluation order changes. The Claude client is constructed lazily.
 var mockCreate = jest.fn()
 
+// The daily AI limit needs a request and a database; allow every call here.
+jest.mock('../lib/ai-quota', () => ({ takeAiQuota: jest.fn(async () => true) }))
 jest.mock('@anthropic-ai/sdk', () => ({
   __esModule: true,
   default: class {

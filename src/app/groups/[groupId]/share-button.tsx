@@ -15,6 +15,7 @@ import { inviteMessage, inviteUrl } from '@/lib/invites'
 import { AppRouterOutput } from '@/trpc/routers/_app'
 import { MessageCircle, Share, UserPlus } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { useEffect, useState } from 'react'
 
 type Props = {
   group: NonNullable<AppRouterOutput['groups']['get']['group']>
@@ -35,8 +36,24 @@ export function ShareButton({ group }: Props) {
   const groupMessage =
     url && inviteMessage({ groupName: group.name, url, fromName: me?.name })
 
+  // A new group lands here with ?share=1: open the sheet once, then drop the
+  // flag so a reload or a copied address doesn't open it again.
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('share') !== '1') return
+    setOpen(true)
+    params.delete('share')
+    const query = params.toString()
+    window.history.replaceState(
+      window.history.state,
+      '',
+      window.location.pathname + (query ? `?${query}` : ''),
+    )
+  }, [])
+
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           title={t('title')}

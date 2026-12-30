@@ -6,3 +6,8 @@ export const APP_DESCRIPTION =
   'Split trips, dinners and rent with friends. No ads, no account needed.'
 export const BRAND_INK = '#1C2440'
 export const BRAND_MARIGOLD = '#F2A007'
+/**
+ * Where people can write about privacy, deletion or anything else. Shown on
+ * the privacy and terms pages; set it before publishing on an app store.
+ */
+export const SUPPORT_EMAIL = 'a2automateanything@gmail.com'

@@ -14,6 +14,8 @@ import { useLocale } from 'next-intl'
 
 export function LocaleSwitcher() {
   const locale = useLocale() as Locale
+  // Nothing to switch between while only one language is offered.
+  if (Object.keys(localeLabels).length < 2) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

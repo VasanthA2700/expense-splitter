@@ -22,6 +22,10 @@ jest.mock('../../../../lib/env', () => ({
     return mockEnv
   },
 }))
+// The daily AI limit reads the request's cookies, which tests don't have.
+jest.mock('../../../../lib/ai-quota', () => ({
+  takeAiQuota: jest.fn(async () => true),
+}))
 jest.mock('../../../../lib/featureFlags', () => ({
   getRuntimeFeatureFlags: async () => mockFlags,
 }))

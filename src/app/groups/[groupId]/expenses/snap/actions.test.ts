@@ -5,6 +5,10 @@ import { readBillInstructions, readBillPhoto } from './actions'
 var mockCreate = jest.fn()
 var mockFlags = { enableSnapSplit: true }
 
+// The daily AI limit needs a request and a database; allow every call here.
+jest.mock('../../../../../lib/ai-quota', () => ({
+  takeAiQuota: jest.fn(async () => true),
+}))
 jest.mock('@anthropic-ai/sdk', () => ({
   __esModule: true,
   default: class {

@@ -34,6 +34,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useToast } from '@/components/ui/use-toast'
 import { RecurrenceRule, SplitMode } from '@/generated/prisma/browser'
 import { Locale } from '@/i18n/request'
 import { useAnalytics } from '@/lib/analytics/context'
@@ -59,6 +60,7 @@ import {
   amountAsDecimal,
   amountAsMinorUnits,
   cn,
+  currencySymbol,
   formatAmountAsDecimal,
   formatCurrency,
   getCurrencyFromGroup,
@@ -85,6 +87,12 @@ import { QuickEntry } from './quick-entry'
  * values, so a third decimal would fail it invisibly. A rate keeps them all.
  */
 const enforceCurrencyPattern = (value: string, currency?: Currency) => {
+  // A pasted "1,500", "1,50,000" or "1,234.50" groups thousands: without
+  // this the first comma became the decimal point and 1,500 saved as 1.50.
+  // A comma typed on its own ("12,5") is still read as a decimal point.
+  if (/^\s*-?\d{1,3}(,\d{2,3})*,\d{3}(\.\d*)?\s*$/.test(value)) {
+    value = value.replace(/,/g, '')
+  }
   const number = value
     .replace(/^\s*-/, '_') // replace leading minus with _
     .replace(/[.,]/, '#') // replace first comma with #
@@ -197,6 +205,7 @@ export function ExpenseForm({
   readOnly?: boolean
 }) {
   const t = useTranslations('ExpenseForm')
+  const { toast } = useToast()
   const locale = useLocale() as Locale
   const isCreate = expense === undefined
   const searchParams = useSearchParams()
@@ -291,7 +300,8 @@ export function ExpenseForm({
             expenseDate: searchParams.get('date')
               ? new Date(searchParams.get('date') as string)
               : getTodayForDateInput(),
-            amount: Number(searchParams.get('amount')) || 0,
+            // Empty rather than 0, so the field shows its placeholder.
+            amount: Number(searchParams.get('amount')) || '',
             originalCurrency: group.currencyCode ?? undefined,
             originalAmount: undefined,
             conversionRate: undefined,
@@ -353,8 +363,24 @@ export function ExpenseForm({
       // still be saved with a rate but no amount to apply it to.
       delete values.conversionRate
     }
-    return onSubmit(values, activeUserId ?? undefined)
+    try {
+      await onSubmit(values, activeUserId ?? undefined)
+    } catch (error) {
+      // Without this a failed save left the button spinning or idle with no
+      // word to the person, and the error surfaced only as an uncaught crash.
+      const gone =
+        error instanceof Error && /not found/i.test(error.message ?? '')
+      toast({
+        title: t(gone ? 'saveGone' : 'saveFailed'),
+        variant: 'destructive',
+      })
+    }
   }
+
+  // While a typed sentence is shown for checking, the empty form below would
+  // only invite a tap on its Create button (and a screen of errors), so it is
+  // hidden until the person confirms or chooses Edit.
+  const [quickChecking, setQuickChecking] = useState(false)
 
   /** Fill the form from a typed or spoken sentence (see QuickEntry). */
   const applyQuickEntry = async (result: QuickEntryResult) => {
@@ -746,315 +772,853 @@ export function ExpenseForm({
                 onConfirm={async (result) => {
                   await applyQuickEntry(result)
                   await form.handleSubmit(submit)()
+                  // Still here means it didn't save: show the form and why.
+                  setQuickChecking(false)
                 }}
+                onCheckingChange={setQuickChecking}
               />
             )}
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                {t(`${sExpense}.${isCreate ? 'create' : 'edit'}`)}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="grid sm:grid-cols-2 gap-6">
-              <FormField
-                control={form.control}
-                name="title"
-                render={({ field }) => (
-                  <FormItem className="">
-                    <FormLabel>{t(`${sExpense}.TitleField.label`)}</FormLabel>
-                    <FormControl>
-                      <Input
-                        placeholder={t(`${sExpense}.TitleField.placeholder`)}
-                        className="text-base"
-                        {...field}
-                        onBlur={async () => {
-                          field.onBlur() // avoid skipping other blur event listeners since we overwrite `field`
-                          // Skip empty titles: tabbing through the field would
-                          // otherwise spend an API call to categorise "".
-                          if (
-                            runtimeFeatureFlags.enableCategoryExtract &&
-                            field.value.trim()
-                          ) {
-                            setCategoryLoading(true)
-                            const { categoryId } =
-                              await extractCategoryFromTitle(field.value)
-                            form.setValue('category', categoryId)
-                            setCategoryLoading(false)
-                          }
-                        }}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(`${sExpense}.TitleField.description`)}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="expenseDate"
-                render={({ field }) => (
-                  <FormItem className="sm:order-1">
-                    <FormLabel>{t(`${sExpense}.DateField.label`)}</FormLabel>
-                    <FormControl>
-                      <Input
-                        className="date-base"
-                        type="date"
-                        defaultValue={formatDate(field.value as Date)}
-                        onChange={(event) => {
-                          return field.onChange(new Date(event.target.value))
-                        }}
-                      />
-                    </FormControl>
-                    <FormDescription>
-                      {t(`${sExpense}.DateField.description`)}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                name="originalCurrency"
-                render={({ field: { onChange, ...field } }) => (
-                  <FormItem className="sm:order-3">
-                    <FormLabel>
-                      {t(`${sExpense}.currencyField.label`)}
-                    </FormLabel>
-                    <FormControl>
-                      {group.currencyCode ? (
-                        <CurrencySelector
-                          currencies={defaultCurrencyList(locale, '')}
-                          defaultValue={form.watch(field.name) ?? ''}
-                          isLoading={false}
-                          onValueChange={(v) => onChange(v)}
-                        />
-                      ) : (
-                        <Input
-                          className="text-base"
-                          disabled={true}
-                          {...field}
-                          placeholder={group.currency}
-                        />
-                      )}
-                    </FormControl>
-                    <FormDescription>
-                      {t(`${sExpense}.currencyField.description`)}{' '}
-                      {!group.currencyCode && t('conversionUnavailable')}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <div
-                className={cn(
-                  convertFromGroupCurrency ? 'sm:order-5' : 'sm:order-4',
-                  !conversionRequired && 'max-sm:hidden sm:invisible',
-                  'col-span-2 md:col-span-1 space-y-2',
-                )}
-              >
+          <div className={quickChecking ? 'hidden' : 'contents'}>
+            <Card>
+              <CardHeader>
+                <CardTitle>
+                  {t(`${sExpense}.${isCreate ? 'create' : 'edit'}`)}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="grid sm:grid-cols-2 gap-6">
                 <FormField
                   control={form.control}
-                  name="originalAmount"
-                  render={({ field: { onChange, ...field } }) => (
-                    <FormItem>
-                      <FormLabel>
-                        {t(
-                          convertFromGroupCurrency
-                            ? 'originalAmountField.repaymentLabel'
-                            : 'originalAmountField.label',
-                        )}
-                      </FormLabel>
-                      <div className="flex items-baseline gap-2">
-                        <span>{originalCurrency.symbol}</span>
-                        <FormControl>
-                          <Input
-                            className={cn(
-                              'text-base max-w-[120px]',
-                              // Derived from the amount being settled: still selectable so it
-                              // can be copied, but not meant to be edited directly.
-                              convertFromGroupCurrency &&
-                                'bg-muted text-muted-foreground',
-                            )}
-                            type="text"
-                            inputMode="decimal"
-                            placeholder="0.00"
-                            readOnly={convertFromGroupCurrency}
-                            onChange={(event) => {
-                              const v = enforceCurrencyPattern(
-                                event.target.value,
-                                originalCurrency,
-                              )
-                              onChange(v)
-                            }}
-                            {...field}
-                            onFocus={(e) => {
-                              const target = e.currentTarget
-                              setTimeout(() => target.select(), 1)
-                            }}
-                          />
-                        </FormControl>
-                      </div>
-                      {convertFromGroupCurrency && (
-                        <FormDescription>
-                          {t('originalAmountField.repaymentDescription')}
-                        </FormDescription>
-                      )}
+                  name="title"
+                  render={({ field }) => (
+                    <FormItem className="">
+                      <FormLabel>{t(`${sExpense}.TitleField.label`)}</FormLabel>
+                      <FormControl>
+                        <Input
+                          placeholder={t(`${sExpense}.TitleField.placeholder`)}
+                          className="text-base"
+                          {...field}
+                          onBlur={async () => {
+                            field.onBlur() // avoid skipping other blur event listeners since we overwrite `field`
+                            // Skip empty titles: tabbing through the field would
+                            // otherwise spend an API call to categorise "".
+                            if (
+                              runtimeFeatureFlags.enableCategoryExtract &&
+                              field.value.trim()
+                            ) {
+                              setCategoryLoading(true)
+                              const { categoryId } =
+                                await extractCategoryFromTitle(field.value)
+                              form.setValue('category', categoryId)
+                              setCategoryLoading(false)
+                            }
+                          }}
+                        />
+                      </FormControl>
                       <FormDescription>
-                        {isNaN(
-                          (form.getValues('expenseDate') as Date).getTime(),
-                        ) ? (
-                          t('conversionRateState.noDate')
-                        ) : form.getValues('expenseDate') &&
-                          !usingCustomConversionRate ? (
-                          <>
-                            {conversionRateMessage}
-                            {!exchangeRate.isLoading && (
-                              <Button
-                                className="h-auto py-0"
-                                // Without this the button inherits type="submit"
-                                // and refreshing the rate submits the form.
-                                type="button"
-                                variant="link"
-                                onClick={() => exchangeRate.refresh()}
-                              >
-                                {t('conversionRateState.refresh')}
-                              </Button>
-                            )}
-                          </>
-                        ) : (
-                          t('conversionRateState.customRate')
-                        )}
+                        {t(`${sExpense}.TitleField.description`)}
                       </FormDescription>
                       <FormMessage />
                     </FormItem>
                   )}
                 />
-                <Collapsible
-                  open={usingCustomConversionRate}
-                  onOpenChange={setUsingCustomConversionRate}
-                >
-                  <CollapsibleTrigger asChild>
-                    <Button variant="link" className="-mx-4">
-                      {usingCustomConversionRate
-                        ? t('conversionRateField.useApi')
-                        : t('conversionRateField.useCustom')}
-                    </Button>
-                  </CollapsibleTrigger>
-                  <CollapsibleContent>
-                    <FormField
-                      control={form.control}
-                      name="conversionRate"
-                      render={({ field: { onChange, ...field } }) => (
-                        <FormItem
-                          className={`sm:order-4 ${
-                            !conversionRequired
-                              ? 'max-sm:hidden sm:invisible'
-                              : ''
-                          }`}
-                        >
-                          <FormLabel>
-                            {t('conversionRateField.label')}
-                          </FormLabel>
-                          <div className="flex items-baseline gap-2">
-                            <span>
-                              {originalCurrency.symbol} 1 = {group.currency}
-                            </span>
-                            <FormControl>
-                              <Input
-                                className="text-base max-w-[120px]"
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="0.00"
-                                onChange={(event) => {
-                                  const v = enforceCurrencyPattern(
-                                    event.target.value,
-                                  )
-                                  onChange(v)
-                                }}
-                                {...field}
-                                onFocus={(e) => {
-                                  const target = e.currentTarget
-                                  setTimeout(() => target.select(), 1)
-                                }}
-                              />
-                            </FormControl>
-                          </div>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </CollapsibleContent>
-                </Collapsible>
-              </div>
-              <FormField
-                control={form.control}
-                name="category"
-                render={({ field }) => (
-                  <FormItem className="sm:order-2">
-                    <FormLabel>{t('categoryField.label')}</FormLabel>
-                    <CategorySelector
-                      categories={categories}
-                      defaultValue={
-                        form.watch(field.name) as number // may be overwritten externally
-                      }
-                      onValueChange={field.onChange}
-                      isLoading={isCategoryLoading}
-                    />
-                    <FormDescription>
-                      {t(`${sExpense}.categoryFieldDescription`)}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
 
-              <FormField
-                control={form.control}
-                name="amount"
-                render={({ field: { onChange, ...field } }) => (
-                  <FormItem
-                    className={
-                      convertFromGroupCurrency ? 'sm:order-4' : 'sm:order-5'
-                    }
-                  >
-                    <FormLabel>{t('amountField.label')}</FormLabel>
-                    <div className="flex items-baseline gap-2">
-                      <span>{group.currency}</span>
+                <FormField
+                  control={form.control}
+                  name="expenseDate"
+                  render={({ field }) => (
+                    <FormItem className="sm:order-1">
+                      <FormLabel>{t(`${sExpense}.DateField.label`)}</FormLabel>
                       <FormControl>
                         <Input
-                          className="text-base max-w-[120px]"
-                          type="text"
-                          inputMode="decimal"
-                          placeholder="0.00"
+                          className="date-base"
+                          type="date"
+                          defaultValue={formatDate(field.value as Date)}
                           onChange={(event) => {
-                            const v = enforceCurrencyPattern(
-                              event.target.value,
-                              groupCurrency,
-                            )
-                            const income = Number(v) < 0
-                            setIsIncome(income)
-                            if (income) form.setValue('isReimbursement', false)
-                            onChange(v)
+                            return field.onChange(new Date(event.target.value))
                           }}
-                          onFocus={(e) => {
-                            // we're adding a small delay to get around safaris issue with onMouseUp deselecting things again
-                            const target = e.currentTarget
-                            setTimeout(() => target.select(), 1)
-                          }}
+                        />
+                      </FormControl>
+                      <FormDescription>
+                        {t(`${sExpense}.DateField.description`)}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  name="originalCurrency"
+                  render={({ field: { onChange, ...field } }) => (
+                    <FormItem className="sm:order-3">
+                      <FormLabel>
+                        {t(`${sExpense}.currencyField.label`)}
+                      </FormLabel>
+                      <FormControl>
+                        {group.currencyCode ? (
+                          <CurrencySelector
+                            currencies={defaultCurrencyList(locale, '')}
+                            defaultValue={form.watch(field.name) ?? ''}
+                            isLoading={false}
+                            onValueChange={(v) => onChange(v)}
+                          />
+                        ) : (
+                          <Input
+                            className="text-base"
+                            disabled={true}
+                            {...field}
+                            placeholder={group.currency}
+                          />
+                        )}
+                      </FormControl>
+                      <FormDescription>
+                        {t(`${sExpense}.currencyField.description`)}{' '}
+                        {!group.currencyCode && t('conversionUnavailable')}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <div
+                  className={cn(
+                    convertFromGroupCurrency ? 'sm:order-5' : 'sm:order-4',
+                    !conversionRequired && 'max-sm:hidden sm:invisible',
+                    'col-span-2 md:col-span-1 space-y-2',
+                  )}
+                >
+                  <FormField
+                    control={form.control}
+                    name="originalAmount"
+                    render={({ field: { onChange, ...field } }) => (
+                      <FormItem>
+                        <FormLabel>
+                          {t(
+                            convertFromGroupCurrency
+                              ? 'originalAmountField.repaymentLabel'
+                              : 'originalAmountField.label',
+                          )}
+                        </FormLabel>
+                        <div className="flex items-baseline gap-2">
+                          <span>{originalCurrency.symbol}</span>
+                          <FormControl>
+                            <Input
+                              className={cn(
+                                'text-base max-w-[120px]',
+                                // Derived from the amount being settled: still selectable so it
+                                // can be copied, but not meant to be edited directly.
+                                convertFromGroupCurrency &&
+                                  'bg-muted text-muted-foreground',
+                              )}
+                              type="text"
+                              inputMode="decimal"
+                              placeholder="0.00"
+                              readOnly={convertFromGroupCurrency}
+                              onChange={(event) => {
+                                const v = enforceCurrencyPattern(
+                                  event.target.value,
+                                  originalCurrency,
+                                )
+                                onChange(v)
+                              }}
+                              {...field}
+                              onFocus={(e) => {
+                                const target = e.currentTarget
+                                setTimeout(() => target.select(), 1)
+                              }}
+                            />
+                          </FormControl>
+                        </div>
+                        {convertFromGroupCurrency && (
+                          <FormDescription>
+                            {t('originalAmountField.repaymentDescription')}
+                          </FormDescription>
+                        )}
+                        <FormDescription>
+                          {isNaN(
+                            (form.getValues('expenseDate') as Date).getTime(),
+                          ) ? (
+                            t('conversionRateState.noDate')
+                          ) : form.getValues('expenseDate') &&
+                            !usingCustomConversionRate ? (
+                            <>
+                              {conversionRateMessage}
+                              {!exchangeRate.isLoading && (
+                                <Button
+                                  className="h-auto py-0"
+                                  // Without this the button inherits type="submit"
+                                  // and refreshing the rate submits the form.
+                                  type="button"
+                                  variant="link"
+                                  onClick={() => exchangeRate.refresh()}
+                                >
+                                  {t('conversionRateState.refresh')}
+                                </Button>
+                              )}
+                            </>
+                          ) : (
+                            t('conversionRateState.customRate')
+                          )}
+                        </FormDescription>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <Collapsible
+                    open={usingCustomConversionRate}
+                    onOpenChange={setUsingCustomConversionRate}
+                  >
+                    <CollapsibleTrigger asChild>
+                      <Button variant="link" className="-mx-4">
+                        {usingCustomConversionRate
+                          ? t('conversionRateField.useApi')
+                          : t('conversionRateField.useCustom')}
+                      </Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <FormField
+                        control={form.control}
+                        name="conversionRate"
+                        render={({ field: { onChange, ...field } }) => (
+                          <FormItem
+                            className={`sm:order-4 ${
+                              !conversionRequired
+                                ? 'max-sm:hidden sm:invisible'
+                                : ''
+                            }`}
+                          >
+                            <FormLabel>
+                              {t('conversionRateField.label')}
+                            </FormLabel>
+                            <div className="flex items-baseline gap-2">
+                              <span>
+                                {originalCurrency.symbol} 1 = {group.currency}
+                              </span>
+                              <FormControl>
+                                <Input
+                                  className="text-base max-w-[120px]"
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="0.00"
+                                  onChange={(event) => {
+                                    const v = enforceCurrencyPattern(
+                                      event.target.value,
+                                    )
+                                    onChange(v)
+                                  }}
+                                  {...field}
+                                  onFocus={(e) => {
+                                    const target = e.currentTarget
+                                    setTimeout(() => target.select(), 1)
+                                  }}
+                                />
+                              </FormControl>
+                            </div>
+                            <FormMessage />
+                          </FormItem>
+                        )}
+                      />
+                    </CollapsibleContent>
+                  </Collapsible>
+                </div>
+                <FormField
+                  control={form.control}
+                  name="category"
+                  render={({ field }) => (
+                    <FormItem className="sm:order-2">
+                      <FormLabel>{t('categoryField.label')}</FormLabel>
+                      <CategorySelector
+                        categories={categories}
+                        defaultValue={
+                          form.watch(field.name) as number // may be overwritten externally
+                        }
+                        onValueChange={field.onChange}
+                        isLoading={isCategoryLoading}
+                      />
+                      <FormDescription>
+                        {t(`${sExpense}.categoryFieldDescription`)}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="amount"
+                  render={({ field: { onChange, ...field } }) => (
+                    <FormItem
+                      className={
+                        convertFromGroupCurrency ? 'sm:order-4' : 'sm:order-5'
+                      }
+                    >
+                      <FormLabel>{t('amountField.label')}</FormLabel>
+                      <div className="flex items-baseline gap-2">
+                        <span>{currencySymbol(group, locale)}</span>
+                        <FormControl>
+                          <Input
+                            className="text-base max-w-[120px]"
+                            type="text"
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            onChange={(event) => {
+                              const v = enforceCurrencyPattern(
+                                event.target.value,
+                                groupCurrency,
+                              )
+                              const income = Number(v) < 0
+                              setIsIncome(income)
+                              if (income)
+                                form.setValue('isReimbursement', false)
+                              onChange(v)
+                            }}
+                            onFocus={(e) => {
+                              // we're adding a small delay to get around safaris issue with onMouseUp deselecting things again
+                              const target = e.currentTarget
+                              setTimeout(() => target.select(), 1)
+                            }}
+                            {...field}
+                          />
+                        </FormControl>
+                      </div>
+                      <FormMessage />
+
+                      {!isIncome && (
+                        <FormField
+                          control={form.control}
+                          name="isReimbursement"
+                          render={({ field }) => (
+                            <FormItem className="flex flex-row gap-2 items-center space-y-0 pt-2">
+                              <FormControl>
+                                <Checkbox
+                                  checked={field.value}
+                                  onCheckedChange={field.onChange}
+                                />
+                              </FormControl>
+                              <div>
+                                <FormLabel>
+                                  {t('isReimbursementField.label')}
+                                </FormLabel>
+                              </div>
+                            </FormItem>
+                          )}
+                        />
+                      )}
+                    </FormItem>
+                  )}
+                />
+
+                <FormField
+                  control={form.control}
+                  name="paidBy"
+                  render={({ field }) => (
+                    <FormItem className="sm:order-5">
+                      <FormLabel>
+                        {t(`${sExpense}.paidByField.label`)}
+                      </FormLabel>
+                      <Select
+                        onValueChange={field.onChange}
+                        defaultValue={getSelectedPayer(field)}
+                      >
+                        <SelectTrigger data-testid="paid-by">
+                          <SelectValue
+                            placeholder={t(
+                              `${sExpense}.paidByField.placeholder`,
+                            )}
+                          />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {group.participants.map(({ id, name }) => (
+                            <SelectItem key={id} value={id}>
+                              {name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FormDescription>
+                        {t(`${sExpense}.paidByField.description`)}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="notes"
+                  render={({ field }) => (
+                    <FormItem className="sm:order-6">
+                      <FormLabel>{t('notesField.label')}</FormLabel>
+                      <FormControl>
+                        <Textarea
+                          className="text-base"
+                          maxLength={EXPENSE_NOTES_MAX}
                           {...field}
                         />
                       </FormControl>
-                    </div>
-                    <FormMessage />
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="recurrenceRule"
+                  render={({ field }) => (
+                    <FormItem className="sm:order-5">
+                      <FormLabel>
+                        {t(`${sExpense}.recurrenceRule.label`)}
+                      </FormLabel>
+                      <Select
+                        onValueChange={(value) => {
+                          form.setValue(
+                            'recurrenceRule',
+                            value as RecurrenceRule,
+                          )
+                        }}
+                        defaultValue={getSelectedRecurrenceRule(field)}
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="NONE" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="NONE">
+                            {t(`${sExpense}.recurrenceRule.none`)}
+                          </SelectItem>
+                          <SelectItem value="DAILY">
+                            {t(`${sExpense}.recurrenceRule.daily`)}
+                          </SelectItem>
+                          <SelectItem value="WEEKLY">
+                            {t(`${sExpense}.recurrenceRule.weekly`)}
+                          </SelectItem>
+                          <SelectItem value="MONTHLY">
+                            {t(`${sExpense}.recurrenceRule.monthly`)}
+                          </SelectItem>
+                          <SelectItem value="YEARLY">
+                            {t(`${sExpense}.recurrenceRule.yearly`)}
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <FormDescription>
+                        {t(`${sExpense}.recurrenceRule.description`)}
+                      </FormDescription>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </CardContent>
+            </Card>
 
-                    {!isIncome && (
+            <Card className="mt-4">
+              <CardHeader>
+                <CardTitle className="flex justify-between">
+                  <span>{t(`${sExpense}.paidFor.title`)}</span>
+                  <Button
+                    variant="link"
+                    type="button"
+                    className="-my-2 -mx-4"
+                    onClick={() => {
+                      const paidFor = form.getValues().paidFor
+                      const allSelected =
+                        paidFor.length === group.participants.length
+                      const newPaidFor = allSelected
+                        ? []
+                        : group.participants.map((p) => ({
+                            participant: p.id,
+                            shares:
+                              paidFor.find((pfor) => pfor.participant === p.id)
+                                ?.shares ?? '1', // Use string to ensure consistent schema handling
+                          }))
+                      form.setValue('paidFor', newPaidFor, {
+                        shouldDirty: true,
+                        shouldTouch: true,
+                        shouldValidate: true,
+                      })
+                      if (allSelected) setShareEdits(new Map())
+                    }}
+                  >
+                    {form.getValues().paidFor.length ===
+                    group.participants.length ? (
+                      <>{t('selectNone')}</>
+                    ) : (
+                      <>{t('selectAll')}</>
+                    )}
+                  </Button>
+                </CardTitle>
+                <CardDescription>
+                  {t(`${sExpense}.paidFor.description`)}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <FormField
+                  control={form.control}
+                  name="paidFor"
+                  render={() => (
+                    <FormItem className="sm:order-4 row-span-2 space-y-0">
+                      {group.participants.map(({ id, name }) => (
+                        <FormField
+                          key={id}
+                          control={form.control}
+                          name="paidFor"
+                          render={({ field }) => {
+                            const index = field.value.findIndex(
+                              ({ participant }) => participant === id,
+                            )
+                            const isSelected = index !== -1
+                            const row = field.value[index]
+                            const cleared = shareEdits.get(id) === 'cleared'
+                            const sharesLabel = (
+                              <span
+                                className={cn('text-sm', {
+                                  'text-muted': !isSelected,
+                                })}
+                              >
+                                {match(form.getValues().splitMode)
+                                  .with('BY_SHARES', () => <>{t('shares')}</>)
+                                  .with('BY_PERCENTAGE', () => <>%</>)
+                                  .with('BY_AMOUNT', () => (
+                                    <>{group.currency}</>
+                                  ))
+                                  .otherwise(() => (
+                                    <></>
+                                  ))}
+                              </span>
+                            )
+                            return (
+                              <div
+                                data-id={`${id}/${form.getValues().splitMode}/${
+                                  group.currency
+                                }`}
+                                className="flex flex-wrap gap-y-4 items-center border-t last-of-type:border-b last-of-type:!mb-4 -mx-6 px-6 py-3"
+                              >
+                                <FormItem className="flex-1 flex flex-row items-start space-x-3 space-y-0">
+                                  <FormControl>
+                                    <Checkbox
+                                      checked={isSelected}
+                                      onCheckedChange={(checked) => {
+                                        const options = {
+                                          shouldDirty: true,
+                                          shouldTouch: true,
+                                          shouldValidate: true,
+                                        }
+                                        checked
+                                          ? form.setValue(
+                                              'paidFor',
+                                              [
+                                                ...field.value,
+                                                {
+                                                  participant: id,
+                                                  shares: '1', // Use string to ensure consistent schema handling
+                                                },
+                                              ],
+                                              options,
+                                            )
+                                          : form.setValue(
+                                              'paidFor',
+                                              field.value?.filter(
+                                                (value) =>
+                                                  value.participant !== id,
+                                              ),
+                                              options,
+                                            )
+                                        if (!checked) forgetShareEdit(id)
+                                      }}
+                                    />
+                                  </FormControl>
+                                  <FormLabel className="text-sm font-normal flex-1">
+                                    {name}
+                                    {isSelected &&
+                                      !form.watch('isReimbursement') && (
+                                        <span className="text-muted-foreground ml-2">
+                                          (
+                                          {formatCurrency(
+                                            groupCurrency,
+                                            calculateShare(id, {
+                                              // The id seeds who takes the
+                                              // leftover minor unit of an uneven
+                                              // split, so passing the one the
+                                              // expense has (or will be created
+                                              // with) makes the amounts here match
+                                              // the balances tab once saved.
+                                              id: expense?.id ?? expenseId,
+                                              amount: amountAsMinorUnits(
+                                                Number(form.watch('amount')),
+                                                groupCurrency,
+                                              ), // Convert to cents
+                                              paidFor: field.value.map(
+                                                ({ participant, shares }) => ({
+                                                  participant: {
+                                                    id: participant,
+                                                    name: '',
+                                                    groupId: '',
+                                                  },
+                                                  shares:
+                                                    form.watch('splitMode') ===
+                                                    'BY_PERCENTAGE'
+                                                      ? Number(shares) * 100 // Convert percentage to basis points (e.g., 50% -> 5000)
+                                                      : form.watch(
+                                                            'splitMode',
+                                                          ) === 'BY_AMOUNT'
+                                                        ? amountAsMinorUnits(
+                                                            Number(shares),
+                                                            groupCurrency,
+                                                          )
+                                                        : Number(shares),
+                                                  expenseId: '',
+                                                  participantId: '',
+                                                }),
+                                              ),
+                                              splitMode: form.watch(
+                                                'splitMode',
+                                              ) as SplitMode,
+                                              isReimbursement:
+                                                form.watch('isReimbursement'),
+                                            }),
+                                            locale,
+                                          )}
+                                          )
+                                        </span>
+                                      )}
+                                  </FormLabel>
+                                </FormItem>
+                                <div className="flex flex-wrap justify-end gap-y-2">
+                                  {form.getValues().splitMode === 'BY_AMOUNT' &&
+                                    !!conversionRequired && (
+                                      <FormFieldScope
+                                        name={`paidFor.${index}.originalAmount`}
+                                      >
+                                        <div>
+                                          <div className="flex gap-1 items-center">
+                                            <span
+                                              className={cn('text-sm', {
+                                                'text-muted': !isSelected,
+                                              })}
+                                            >
+                                              {originalCurrency.symbol}
+                                            </span>
+                                            <FormControl>
+                                              <Input
+                                                key={String(!isSelected)}
+                                                className="text-base w-[80px] -my-2"
+                                                type="text"
+                                                inputMode="decimal"
+                                                disabled={!isSelected}
+                                                value={
+                                                  cleared
+                                                    ? ''
+                                                    : (row?.originalAmount ??
+                                                      '')
+                                                }
+                                                // The part of the remainder this
+                                                // participant takes, in the
+                                                // currency typed here
+                                                placeholder={
+                                                  (cleared &&
+                                                    exchangeRate.data &&
+                                                    convertToOriginalCurrency(
+                                                      Number(row?.shares),
+                                                      exchangeRate.data,
+                                                      originalCurrency,
+                                                    )) ||
+                                                  undefined
+                                                }
+                                                onChange={(event) => {
+                                                  const value =
+                                                    enforceCurrencyPattern(
+                                                      event.target.value,
+                                                      originalCurrency,
+                                                    )
+                                                  const originalAmount =
+                                                    Number(value)
+                                                  let convertedAmount = ''
+                                                  if (
+                                                    value !== '' &&
+                                                    !Number.isNaN(
+                                                      originalAmount,
+                                                    ) &&
+                                                    exchangeRate.data
+                                                  ) {
+                                                    convertedAmount = (
+                                                      originalAmount *
+                                                      exchangeRate.data
+                                                    ).toFixed(
+                                                      groupCurrency.decimal_digits,
+                                                    )
+                                                  }
+                                                  field.onChange(
+                                                    field.value.map((p) =>
+                                                      p.participant === id
+                                                        ? {
+                                                            participant: id,
+                                                            originalAmount:
+                                                              value,
+                                                            shares:
+                                                              enforceCurrencyPattern(
+                                                                convertedAmount,
+                                                                groupCurrency,
+                                                              ),
+                                                          }
+                                                        : p,
+                                                    ),
+                                                  )
+                                                  markShareEdited(
+                                                    id,
+                                                    value === '',
+                                                  )
+                                                }}
+                                                step={
+                                                  10 **
+                                                  -originalCurrency.decimal_digits
+                                                }
+                                              />
+                                            </FormControl>
+                                            <ChevronRight className="h-4 w-4 mx-1 opacity-50" />
+                                          </div>
+                                        </div>
+                                      </FormFieldScope>
+                                    )}
+                                  {form.getValues().splitMode !== 'EVENLY' && (
+                                    <FormFieldScope
+                                      name={`paidFor.${index}.shares`}
+                                    >
+                                      <div>
+                                        <div className="flex gap-1 items-center">
+                                          {form.getValues().splitMode ===
+                                            'BY_AMOUNT' && sharesLabel}
+                                          <FormControl>
+                                            <Input
+                                              key={String(!isSelected)}
+                                              className="text-base w-[80px] -my-2"
+                                              type="text"
+                                              disabled={!isSelected}
+                                              value={cleared ? '' : row?.shares}
+                                              placeholder={
+                                                cleared
+                                                  ? String(row?.shares ?? '')
+                                                  : undefined
+                                              }
+                                              onChange={(event) => {
+                                                const shares =
+                                                  enforceCurrencyPattern(
+                                                    event.target.value,
+                                                    form.getValues()
+                                                      .splitMode === 'BY_AMOUNT'
+                                                      ? groupCurrency
+                                                      : undefined,
+                                                  )
+                                                field.onChange(
+                                                  field.value.map((p) =>
+                                                    p.participant === id
+                                                      ? {
+                                                          participant: id,
+                                                          shares,
+                                                        }
+                                                      : p,
+                                                  ),
+                                                )
+                                                markShareEdited(
+                                                  id,
+                                                  shares === '',
+                                                )
+                                              }}
+                                              inputMode={
+                                                form.getValues().splitMode ===
+                                                'BY_AMOUNT'
+                                                  ? 'decimal'
+                                                  : 'numeric'
+                                              }
+                                              step={
+                                                form.getValues().splitMode ===
+                                                'BY_AMOUNT'
+                                                  ? 10 **
+                                                    -groupCurrency.decimal_digits
+                                                  : 1
+                                              }
+                                            />
+                                          </FormControl>
+                                          {[
+                                            'BY_SHARES',
+                                            'BY_PERCENTAGE',
+                                          ].includes(
+                                            form.getValues().splitMode!,
+                                          ) && sharesLabel}
+                                        </div>
+                                        <FormMessage className="float-right" />
+                                      </div>
+                                    </FormFieldScope>
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          }}
+                        />
+                      ))}
+                      <FormMessage values={splitSumValues} />
+                    </FormItem>
+                  )}
+                />
+
+                <Collapsible
+                  className="mt-5"
+                  defaultOpen={form.getValues().splitMode !== 'EVENLY'}
+                >
+                  <CollapsibleTrigger asChild>
+                    <Button variant="link" className="-mx-4">
+                      {t('advancedOptions')}
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent>
+                    <div className="grid sm:grid-cols-2 gap-6 pt-3">
                       <FormField
                         control={form.control}
-                        name="isReimbursement"
+                        name="splitMode"
+                        render={({ field }) => (
+                          <FormItem>
+                            <FormLabel>{t('SplitModeField.label')}</FormLabel>
+                            <FormControl>
+                              <Select
+                                onValueChange={(value) => {
+                                  form.setValue('splitMode', value as any, {
+                                    shouldDirty: true,
+                                    shouldTouch: true,
+                                    shouldValidate: true,
+                                  })
+                                  // Validating `splitMode` leaves a "must add up"
+                                  // error from the previous mode in place, and its
+                                  // message would now be given the values of the
+                                  // new mode. Check the shares again for this one.
+                                  if (form.getFieldState('paidFor').error) {
+                                    form.clearErrors('paidFor')
+                                    void form.trigger('paidFor')
+                                  }
+                                }}
+                                defaultValue={field.value}
+                              >
+                                <SelectTrigger data-testid="split-mode">
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="EVENLY">
+                                    {t('SplitModeField.evenly')}
+                                  </SelectItem>
+                                  <SelectItem value="BY_SHARES">
+                                    {t('SplitModeField.byShares')}
+                                  </SelectItem>
+                                  <SelectItem value="BY_PERCENTAGE">
+                                    {t('SplitModeField.byPercentage')}
+                                  </SelectItem>
+                                  <SelectItem value="BY_AMOUNT">
+                                    {t('SplitModeField.byAmount')}
+                                  </SelectItem>
+                                </SelectContent>
+                              </Select>
+                            </FormControl>
+                            <FormDescription>
+                              {t(`${sExpense}.splitModeDescription`)}
+                            </FormDescription>
+                          </FormItem>
+                        )}
+                      />
+                      <FormField
+                        control={form.control}
+                        name="saveDefaultSplittingOptions"
                         render={({ field }) => (
                           <FormItem className="flex flex-row gap-2 items-center space-y-0 pt-2">
                             <FormControl>
@@ -1065,581 +1629,63 @@ export function ExpenseForm({
                             </FormControl>
                             <div>
                               <FormLabel>
-                                {t('isReimbursementField.label')}
+                                {t('SplitModeField.saveAsDefault')}
                               </FormLabel>
                             </div>
                           </FormItem>
                         )}
                       />
-                    )}
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="paidBy"
-                render={({ field }) => (
-                  <FormItem className="sm:order-5">
-                    <FormLabel>{t(`${sExpense}.paidByField.label`)}</FormLabel>
-                    <Select
-                      onValueChange={field.onChange}
-                      defaultValue={getSelectedPayer(field)}
-                    >
-                      <SelectTrigger data-testid="paid-by">
-                        <SelectValue
-                          placeholder={t(`${sExpense}.paidByField.placeholder`)}
-                        />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {group.participants.map(({ id, name }) => (
-                          <SelectItem key={id} value={id}>
-                            {name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      {t(`${sExpense}.paidByField.description`)}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="notes"
-                render={({ field }) => (
-                  <FormItem className="sm:order-6">
-                    <FormLabel>{t('notesField.label')}</FormLabel>
-                    <FormControl>
-                      <Textarea
-                        className="text-base"
-                        maxLength={EXPENSE_NOTES_MAX}
-                        {...field}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="recurrenceRule"
-                render={({ field }) => (
-                  <FormItem className="sm:order-5">
-                    <FormLabel>
-                      {t(`${sExpense}.recurrenceRule.label`)}
-                    </FormLabel>
-                    <Select
-                      onValueChange={(value) => {
-                        form.setValue('recurrenceRule', value as RecurrenceRule)
-                      }}
-                      defaultValue={getSelectedRecurrenceRule(field)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="NONE" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="NONE">
-                          {t(`${sExpense}.recurrenceRule.none`)}
-                        </SelectItem>
-                        <SelectItem value="DAILY">
-                          {t(`${sExpense}.recurrenceRule.daily`)}
-                        </SelectItem>
-                        <SelectItem value="WEEKLY">
-                          {t(`${sExpense}.recurrenceRule.weekly`)}
-                        </SelectItem>
-                        <SelectItem value="MONTHLY">
-                          {t(`${sExpense}.recurrenceRule.monthly`)}
-                        </SelectItem>
-                        <SelectItem value="YEARLY">
-                          {t(`${sExpense}.recurrenceRule.yearly`)}
-                        </SelectItem>
-                      </SelectContent>
-                    </Select>
-                    <FormDescription>
-                      {t(`${sExpense}.recurrenceRule.description`)}
-                    </FormDescription>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </CardContent>
-          </Card>
-
-          <Card className="mt-4">
-            <CardHeader>
-              <CardTitle className="flex justify-between">
-                <span>{t(`${sExpense}.paidFor.title`)}</span>
-                <Button
-                  variant="link"
-                  type="button"
-                  className="-my-2 -mx-4"
-                  onClick={() => {
-                    const paidFor = form.getValues().paidFor
-                    const allSelected =
-                      paidFor.length === group.participants.length
-                    const newPaidFor = allSelected
-                      ? []
-                      : group.participants.map((p) => ({
-                          participant: p.id,
-                          shares:
-                            paidFor.find((pfor) => pfor.participant === p.id)
-                              ?.shares ?? '1', // Use string to ensure consistent schema handling
-                        }))
-                    form.setValue('paidFor', newPaidFor, {
-                      shouldDirty: true,
-                      shouldTouch: true,
-                      shouldValidate: true,
-                    })
-                    if (allSelected) setShareEdits(new Map())
-                  }}
-                >
-                  {form.getValues().paidFor.length ===
-                  group.participants.length ? (
-                    <>{t('selectNone')}</>
-                  ) : (
-                    <>{t('selectAll')}</>
-                  )}
-                </Button>
-              </CardTitle>
-              <CardDescription>
-                {t(`${sExpense}.paidFor.description`)}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <FormField
-                control={form.control}
-                name="paidFor"
-                render={() => (
-                  <FormItem className="sm:order-4 row-span-2 space-y-0">
-                    {group.participants.map(({ id, name }) => (
-                      <FormField
-                        key={id}
-                        control={form.control}
-                        name="paidFor"
-                        render={({ field }) => {
-                          const index = field.value.findIndex(
-                            ({ participant }) => participant === id,
-                          )
-                          const isSelected = index !== -1
-                          const row = field.value[index]
-                          const cleared = shareEdits.get(id) === 'cleared'
-                          const sharesLabel = (
-                            <span
-                              className={cn('text-sm', {
-                                'text-muted': !isSelected,
-                              })}
-                            >
-                              {match(form.getValues().splitMode)
-                                .with('BY_SHARES', () => <>{t('shares')}</>)
-                                .with('BY_PERCENTAGE', () => <>%</>)
-                                .with('BY_AMOUNT', () => <>{group.currency}</>)
-                                .otherwise(() => (
-                                  <></>
-                                ))}
-                            </span>
-                          )
-                          return (
-                            <div
-                              data-id={`${id}/${form.getValues().splitMode}/${
-                                group.currency
-                              }`}
-                              className="flex flex-wrap gap-y-4 items-center border-t last-of-type:border-b last-of-type:!mb-4 -mx-6 px-6 py-3"
-                            >
-                              <FormItem className="flex-1 flex flex-row items-start space-x-3 space-y-0">
-                                <FormControl>
-                                  <Checkbox
-                                    checked={isSelected}
-                                    onCheckedChange={(checked) => {
-                                      const options = {
-                                        shouldDirty: true,
-                                        shouldTouch: true,
-                                        shouldValidate: true,
-                                      }
-                                      checked
-                                        ? form.setValue(
-                                            'paidFor',
-                                            [
-                                              ...field.value,
-                                              {
-                                                participant: id,
-                                                shares: '1', // Use string to ensure consistent schema handling
-                                              },
-                                            ],
-                                            options,
-                                          )
-                                        : form.setValue(
-                                            'paidFor',
-                                            field.value?.filter(
-                                              (value) =>
-                                                value.participant !== id,
-                                            ),
-                                            options,
-                                          )
-                                      if (!checked) forgetShareEdit(id)
-                                    }}
-                                  />
-                                </FormControl>
-                                <FormLabel className="text-sm font-normal flex-1">
-                                  {name}
-                                  {isSelected &&
-                                    !form.watch('isReimbursement') && (
-                                      <span className="text-muted-foreground ml-2">
-                                        (
-                                        {formatCurrency(
-                                          groupCurrency,
-                                          calculateShare(id, {
-                                            // The id seeds who takes the
-                                            // leftover minor unit of an uneven
-                                            // split, so passing the one the
-                                            // expense has (or will be created
-                                            // with) makes the amounts here match
-                                            // the balances tab once saved.
-                                            id: expense?.id ?? expenseId,
-                                            amount: amountAsMinorUnits(
-                                              Number(form.watch('amount')),
-                                              groupCurrency,
-                                            ), // Convert to cents
-                                            paidFor: field.value.map(
-                                              ({ participant, shares }) => ({
-                                                participant: {
-                                                  id: participant,
-                                                  name: '',
-                                                  groupId: '',
-                                                },
-                                                shares:
-                                                  form.watch('splitMode') ===
-                                                  'BY_PERCENTAGE'
-                                                    ? Number(shares) * 100 // Convert percentage to basis points (e.g., 50% -> 5000)
-                                                    : form.watch(
-                                                          'splitMode',
-                                                        ) === 'BY_AMOUNT'
-                                                      ? amountAsMinorUnits(
-                                                          Number(shares),
-                                                          groupCurrency,
-                                                        )
-                                                      : Number(shares),
-                                                expenseId: '',
-                                                participantId: '',
-                                              }),
-                                            ),
-                                            splitMode: form.watch(
-                                              'splitMode',
-                                            ) as SplitMode,
-                                            isReimbursement:
-                                              form.watch('isReimbursement'),
-                                          }),
-                                          locale,
-                                        )}
-                                        )
-                                      </span>
-                                    )}
-                                </FormLabel>
-                              </FormItem>
-                              <div className="flex flex-wrap justify-end gap-y-2">
-                                {form.getValues().splitMode === 'BY_AMOUNT' &&
-                                  !!conversionRequired && (
-                                    <FormFieldScope
-                                      name={`paidFor.${index}.originalAmount`}
-                                    >
-                                      <div>
-                                        <div className="flex gap-1 items-center">
-                                          <span
-                                            className={cn('text-sm', {
-                                              'text-muted': !isSelected,
-                                            })}
-                                          >
-                                            {originalCurrency.symbol}
-                                          </span>
-                                          <FormControl>
-                                            <Input
-                                              key={String(!isSelected)}
-                                              className="text-base w-[80px] -my-2"
-                                              type="text"
-                                              inputMode="decimal"
-                                              disabled={!isSelected}
-                                              value={
-                                                cleared
-                                                  ? ''
-                                                  : (row?.originalAmount ?? '')
-                                              }
-                                              // The part of the remainder this
-                                              // participant takes, in the
-                                              // currency typed here
-                                              placeholder={
-                                                (cleared &&
-                                                  exchangeRate.data &&
-                                                  convertToOriginalCurrency(
-                                                    Number(row?.shares),
-                                                    exchangeRate.data,
-                                                    originalCurrency,
-                                                  )) ||
-                                                undefined
-                                              }
-                                              onChange={(event) => {
-                                                const value =
-                                                  enforceCurrencyPattern(
-                                                    event.target.value,
-                                                    originalCurrency,
-                                                  )
-                                                const originalAmount =
-                                                  Number(value)
-                                                let convertedAmount = ''
-                                                if (
-                                                  value !== '' &&
-                                                  !Number.isNaN(
-                                                    originalAmount,
-                                                  ) &&
-                                                  exchangeRate.data
-                                                ) {
-                                                  convertedAmount = (
-                                                    originalAmount *
-                                                    exchangeRate.data
-                                                  ).toFixed(
-                                                    groupCurrency.decimal_digits,
-                                                  )
-                                                }
-                                                field.onChange(
-                                                  field.value.map((p) =>
-                                                    p.participant === id
-                                                      ? {
-                                                          participant: id,
-                                                          originalAmount: value,
-                                                          shares:
-                                                            enforceCurrencyPattern(
-                                                              convertedAmount,
-                                                              groupCurrency,
-                                                            ),
-                                                        }
-                                                      : p,
-                                                  ),
-                                                )
-                                                markShareEdited(
-                                                  id,
-                                                  value === '',
-                                                )
-                                              }}
-                                              step={
-                                                10 **
-                                                -originalCurrency.decimal_digits
-                                              }
-                                            />
-                                          </FormControl>
-                                          <ChevronRight className="h-4 w-4 mx-1 opacity-50" />
-                                        </div>
-                                      </div>
-                                    </FormFieldScope>
-                                  )}
-                                {form.getValues().splitMode !== 'EVENLY' && (
-                                  <FormFieldScope
-                                    name={`paidFor.${index}.shares`}
-                                  >
-                                    <div>
-                                      <div className="flex gap-1 items-center">
-                                        {form.getValues().splitMode ===
-                                          'BY_AMOUNT' && sharesLabel}
-                                        <FormControl>
-                                          <Input
-                                            key={String(!isSelected)}
-                                            className="text-base w-[80px] -my-2"
-                                            type="text"
-                                            disabled={!isSelected}
-                                            value={cleared ? '' : row?.shares}
-                                            placeholder={
-                                              cleared
-                                                ? String(row?.shares ?? '')
-                                                : undefined
-                                            }
-                                            onChange={(event) => {
-                                              const shares =
-                                                enforceCurrencyPattern(
-                                                  event.target.value,
-                                                  form.getValues().splitMode ===
-                                                    'BY_AMOUNT'
-                                                    ? groupCurrency
-                                                    : undefined,
-                                                )
-                                              field.onChange(
-                                                field.value.map((p) =>
-                                                  p.participant === id
-                                                    ? {
-                                                        participant: id,
-                                                        shares,
-                                                      }
-                                                    : p,
-                                                ),
-                                              )
-                                              markShareEdited(id, shares === '')
-                                            }}
-                                            inputMode={
-                                              form.getValues().splitMode ===
-                                              'BY_AMOUNT'
-                                                ? 'decimal'
-                                                : 'numeric'
-                                            }
-                                            step={
-                                              form.getValues().splitMode ===
-                                              'BY_AMOUNT'
-                                                ? 10 **
-                                                  -groupCurrency.decimal_digits
-                                                : 1
-                                            }
-                                          />
-                                        </FormControl>
-                                        {[
-                                          'BY_SHARES',
-                                          'BY_PERCENTAGE',
-                                        ].includes(
-                                          form.getValues().splitMode!,
-                                        ) && sharesLabel}
-                                      </div>
-                                      <FormMessage className="float-right" />
-                                    </div>
-                                  </FormFieldScope>
-                                )}
-                              </div>
-                            </div>
-                          )
-                        }}
-                      />
-                    ))}
-                    <FormMessage values={splitSumValues} />
-                  </FormItem>
-                )}
-              />
-
-              <Collapsible
-                className="mt-5"
-                defaultOpen={form.getValues().splitMode !== 'EVENLY'}
-              >
-                <CollapsibleTrigger asChild>
-                  <Button variant="link" className="-mx-4">
-                    {t('advancedOptions')}
-                  </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent>
-                  <div className="grid sm:grid-cols-2 gap-6 pt-3">
-                    <FormField
-                      control={form.control}
-                      name="splitMode"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t('SplitModeField.label')}</FormLabel>
-                          <FormControl>
-                            <Select
-                              onValueChange={(value) => {
-                                form.setValue('splitMode', value as any, {
-                                  shouldDirty: true,
-                                  shouldTouch: true,
-                                  shouldValidate: true,
-                                })
-                                // Validating `splitMode` leaves a "must add up"
-                                // error from the previous mode in place, and its
-                                // message would now be given the values of the
-                                // new mode. Check the shares again for this one.
-                                if (form.getFieldState('paidFor').error) {
-                                  form.clearErrors('paidFor')
-                                  void form.trigger('paidFor')
-                                }
-                              }}
-                              defaultValue={field.value}
-                            >
-                              <SelectTrigger data-testid="split-mode">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="EVENLY">
-                                  {t('SplitModeField.evenly')}
-                                </SelectItem>
-                                <SelectItem value="BY_SHARES">
-                                  {t('SplitModeField.byShares')}
-                                </SelectItem>
-                                <SelectItem value="BY_PERCENTAGE">
-                                  {t('SplitModeField.byPercentage')}
-                                </SelectItem>
-                                <SelectItem value="BY_AMOUNT">
-                                  {t('SplitModeField.byAmount')}
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </FormControl>
-                          <FormDescription>
-                            {t(`${sExpense}.splitModeDescription`)}
-                          </FormDescription>
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="saveDefaultSplittingOptions"
-                      render={({ field }) => (
-                        <FormItem className="flex flex-row gap-2 items-center space-y-0 pt-2">
-                          <FormControl>
-                            <Checkbox
-                              checked={field.value}
-                              onCheckedChange={field.onChange}
-                            />
-                          </FormControl>
-                          <div>
-                            <FormLabel>
-                              {t('SplitModeField.saveAsDefault')}
-                            </FormLabel>
-                          </div>
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                </CollapsibleContent>
-              </Collapsible>
-            </CardContent>
-          </Card>
-
-          {form.watch('isReimbursement') && (
-            <FormField
-              control={form.control}
-              name="paymentProof"
-              render={({ field }) => (
-                <PaymentProofField
-                  value={field.value}
-                  onChange={field.onChange}
-                  readOnly={readOnly}
-                />
-              )}
-            />
-          )}
-
-          {runtimeFeatureFlags.enableExpenseDocuments && (
-            <Card className="mt-4">
-              <CardHeader>
-                <CardTitle className="flex justify-between">
-                  <span>{t('attachDocuments')}</span>
-                </CardTitle>
-                <CardDescription>
-                  {t(`${sExpense}.attachDescription`)}
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                <FormField
-                  control={form.control}
-                  name="documents"
-                  render={({ field }) => (
-                    <ExpenseDocumentsInput
-                      documents={field.value ?? []}
-                      updateDocuments={field.onChange}
-                      onDocumentAttached={() =>
-                        sendEvent(
-                          { event: 'expense: attach document', props: {} },
-                          `/groups/${group.id}/expenses`,
-                        )
-                      }
-                    />
-                  )}
-                />
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
               </CardContent>
             </Card>
-          )}
+
+            {form.watch('isReimbursement') && (
+              <FormField
+                control={form.control}
+                name="paymentProof"
+                render={({ field }) => (
+                  <PaymentProofField
+                    value={field.value}
+                    onChange={field.onChange}
+                    readOnly={readOnly}
+                  />
+                )}
+              />
+            )}
+
+            {runtimeFeatureFlags.enableExpenseDocuments && (
+              <Card className="mt-4">
+                <CardHeader>
+                  <CardTitle className="flex justify-between">
+                    <span>{t('attachDocuments')}</span>
+                  </CardTitle>
+                  <CardDescription>
+                    {t(`${sExpense}.attachDescription`)}
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <FormField
+                    control={form.control}
+                    name="documents"
+                    render={({ field }) => (
+                      <ExpenseDocumentsInput
+                        documents={field.value ?? []}
+                        updateDocuments={field.onChange}
+                        onDocumentAttached={() =>
+                          sendEvent(
+                            { event: 'expense: attach document', props: {} },
+                            `/groups/${group.id}/expenses`,
+                          )
+                        }
+                      />
+                    )}
+                  />
+                </CardContent>
+              </Card>
+            )}
+          </div>
         </fieldset>
         {readOnly ? (
           <div className="flex flex-col sm:flex-row mt-4 gap-2">
@@ -1648,7 +1694,12 @@ export function ExpenseForm({
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col sm:flex-row mt-4 gap-2">
+          <div
+            className={cn(
+              'flex flex-col sm:flex-row mt-4 gap-2',
+              quickChecking && 'hidden',
+            )}
+          >
             <SubmitButton
               className="w-full sm:w-auto"
               loadingContent={t(isCreate ? 'creating' : 'saving')}

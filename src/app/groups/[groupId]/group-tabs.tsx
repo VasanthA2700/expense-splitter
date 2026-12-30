@@ -33,10 +33,12 @@ export function GroupTabs({ groupId }: Props) {
     { value: 'edit', label: t('Settings.title'), Icon: Settings },
   ]
 
+  // On a phone all six fit in one row as icon-over-label buttons, like an
+  // app's tab bar; from sm up they are the usual pills with full names.
   return (
     <nav
       aria-label={t('Groups.tabsLabel')}
-      className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className="-mx-2 grid grid-cols-6 gap-0.5 sm:mx-0 sm:flex sm:gap-1"
     >
       {tabs.map(({ value: tab, label, Icon }) => {
         const active = tab === value
@@ -45,15 +47,19 @@ export function GroupTabs({ groupId }: Props) {
             key={tab}
             href={`/groups/${groupId}/${tab}`}
             aria-current={active ? 'page' : undefined}
+            aria-label={label}
             className={cn(
-              'flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:shrink-0 sm:flex-row sm:gap-1.5 sm:rounded-full sm:px-3.5 sm:py-2 sm:text-sm',
               active
                 ? 'bg-foreground text-background'
                 : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
             )}
           >
-            <Icon className="h-4 w-4" />
-            {label}
+            <Icon className="h-5 w-5 sm:h-4 sm:w-4" />
+            <span className="max-w-full truncate sm:hidden">
+              {t(`Groups.tabsShort.${tab}`)}
+            </span>
+            <span className="hidden sm:inline">{label}</span>
           </Link>
         )
       })}

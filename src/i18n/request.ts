@@ -2,35 +2,12 @@ import deepmerge from 'deepmerge'
 import { getRequestConfig } from 'next-intl/server'
 import { getUserLocale } from '../lib/locale'
 
+// English only at launch. The other translations from Spliit are kept in
+// messages/ but cover only part of this app's own screens (UPI, reminders,
+// typed sentences), so offering them would show a mix of languages. Add a
+// language back here once its file is complete.
 export const localeLabels = {
-  id: 'Bahasa Indonesia',
-  ca: 'Català',
-  'cs-CZ': 'Česky',
-  'de-DE': 'Deutsch',
-  et: 'Eesti',
   'en-US': 'English',
-  es: 'Español',
-  eu: 'Euskera',
-  'fr-FR': 'Français',
-  'it-IT': 'Italiano',
-  lt: 'Lietuvių',
-  hu: 'Magyar',
-  'nl-NL': 'Nederlands',
-  'pl-PL': 'Polski',
-  pt: 'Português',
-  'pt-BR': 'Português Brasileiro',
-  ro: 'Română',
-  fi: 'Suomi',
-  sv: 'Svenska',
-  'tr-TR': 'Türkçe',
-  'ru-RU': 'Русский',
-  'uk-UA': 'Українська',
-  he: 'עברית',
-  ar: 'العربية',
-  ko: '한국어',
-  'ja-JP': '日本語',
-  'zh-CN': '简体中文',
-  'zh-TW': '正體中文',
 } as const
 
 export const locales: (keyof typeof localeLabels)[] = Object.keys(
