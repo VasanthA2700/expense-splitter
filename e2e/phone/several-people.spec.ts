@@ -82,6 +82,9 @@ test('saving an expense that was deleted in another tab says so', async ({
   await page.locator('input[name="amount"]').fill('650')
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(
-    page.getByText('This was deleted by someone else, so it can’t be saved.'),
+    // .first(): the toast's text is also repeated for screen readers.
+    page
+      .getByText('This was deleted by someone else, so it can’t be saved.')
+      .first(),
   ).toBeVisible()
 })
