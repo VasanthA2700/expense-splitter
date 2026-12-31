@@ -7,15 +7,23 @@ import {
   normaliseEmail,
   redeemLoginToken,
   setSessionCookie,
+  startSession,
 } from '@/lib/auth'
 import { sendSignInEmail } from '@/lib/email'
 import { effectiveBaseUrl } from '@/lib/env'
 import { getRuntimeFeatureFlags } from '@/lib/featureFlags'
+import { googleClientId } from '@/lib/google-client'
+import { verifyGoogleIdToken } from '@/lib/google-id-token'
 import { prisma } from '@/lib/prisma'
 import { profileSchema, type ProfileValues } from '@/lib/profile'
 
-async function isEnabled() {
+async function isEmailEnabled() {
   return (await getRuntimeFeatureFlags()).enableEmailSignIn
+}
+
+/** Accounts are on when either way of signing in is set up. */
+async function isEnabled() {
+  return !!googleClientId() || (await isEmailEnabled())
 }
 
 /** Whether sign-in is on, and who is signed in. */
@@ -28,7 +36,7 @@ export async function getAccount() {
 export async function requestSignInLink(
   email: string,
 ): Promise<'sent' | 'invalid' | 'tooMany' | 'failed'> {
-  if (!(await isEnabled())) return 'failed'
+  if (!(await isEmailEnabled())) return 'failed'
   const address = normaliseEmail(email)
   if (!address) return 'invalid'
   const token = await createLoginToken(address)
@@ -51,10 +59,32 @@ export async function requestSignInLink(
  * opening the link, so that mail scanners that open links can't use it up.
  */
 export async function completeSignIn(token: string) {
-  if (!(await isEnabled()) || typeof token !== 'string' || !token) return false
+  if (!(await isEmailEnabled()) || typeof token !== 'string' || !token)
+    return false
   const result = await redeemLoginToken(token)
   if (!result) return false
   await setSessionCookie(result.sessionToken)
+  return true
+}
+
+/**
+ * Sign in with the ID token from the "Sign in with Google" button. Google has
+ * already checked the email, so the same address signs in to the same account
+ * as an email link would.
+ */
+export async function signInWithGoogle(credential: string) {
+  const clientId = googleClientId()
+  if (!clientId || typeof credential !== 'string') return false
+  const identity = await verifyGoogleIdToken(credential, clientId).catch(
+    (error) => {
+      console.error(error)
+      return null
+    },
+  )
+  const email = identity && normaliseEmail(identity.email)
+  if (!email) return false
+  const { sessionToken } = await startSession(email)
+  await setSessionCookie(sessionToken)
   return true
 }
 

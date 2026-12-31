@@ -1,6 +1,7 @@
 'use client'
 
 import { requestSignInLink } from '@/app/account-actions'
+import { GoogleSignInButton } from '@/components/google-sign-in-button'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -11,11 +12,12 @@ import {
 } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { GOOGLE_CLIENT_ID } from '@/lib/google-gis'
 import { Loader2, MailCheck } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import { FormEvent, useState } from 'react'
 
-export function SignInForm() {
+export function SignInForm({ emailEnabled }: { emailEnabled: boolean }) {
   const t = useTranslations('SignIn')
   const [email, setEmail] = useState('')
   const [state, setState] = useState<
@@ -53,35 +55,50 @@ export function SignInForm() {
     <Card>
       <CardHeader>
         <CardTitle>{t('title')}</CardTitle>
-        <CardDescription>{t('description')}</CardDescription>
+        <CardDescription>
+          {t(emailEnabled ? 'description' : 'descriptionGoogle')}
+        </CardDescription>
       </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="email">{t('emailLabel')}</Label>
-            <Input
-              id="email"
-              type="email"
-              autoComplete="email"
-              required
-              className="text-base"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+      <CardContent className="flex flex-col gap-4">
+        <GoogleSignInButton />
+        {GOOGLE_CLIENT_ID && emailEnabled && (
+          <div className="flex items-center gap-3 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            {t('or')}
+            <span className="h-px flex-1 bg-border" />
           </div>
-          {['invalid', 'tooMany', 'failed'].includes(state) && (
-            <p className="text-sm text-destructive" role="alert">
-              {t(`errors.${state}`)}
-            </p>
-          )}
-          <Button type="submit" disabled={state === 'sending'}>
-            {state === 'sending' && (
-              <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            )}
-            {t('send')}
-          </Button>
+        )}
+        {!emailEnabled && (
           <p className="text-xs text-muted-foreground">{t('privacy')}</p>
-        </form>
+        )}
+        {emailEnabled && (
+          <form onSubmit={submit} className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="email">{t('emailLabel')}</Label>
+              <Input
+                id="email"
+                type="email"
+                autoComplete="email"
+                required
+                className="text-base"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+              />
+            </div>
+            {['invalid', 'tooMany', 'failed'].includes(state) && (
+              <p className="text-sm text-destructive" role="alert">
+                {t(`errors.${state}`)}
+              </p>
+            )}
+            <Button type="submit" disabled={state === 'sending'}>
+              {state === 'sending' && (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              )}
+              {t('send')}
+            </Button>
+            <p className="text-xs text-muted-foreground">{t('privacy')}</p>
+          </form>
+        )}
       </CardContent>
     </Card>
   )
